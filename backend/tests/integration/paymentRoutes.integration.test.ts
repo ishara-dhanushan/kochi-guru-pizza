@@ -7,8 +7,8 @@ import app from "@/server";
 import config from "@config/index";
 import Order from "@models/Order";
 import Payment from "@models/Payment";
-import PaymentReconciliationGate from "@models/PaymentReconciliationGate";
-import PaymentReconciliationRecord from "@models/PaymentReconciliationRecord";
+import PaymentCooldown from "@models/PaymentCooldown";
+import PaymentCheck from "@models/PaymentCheck";
 import { useOrderFixtures } from "./helpers/orderFixtures";
 
 // Use synthetic credentials and the dedicated MongoDB database. No test
@@ -507,19 +507,19 @@ describe("PayHere SDK API with real MongoDB", () => {
   async function withRetrieval<T>(
     body: (
       attempt: { orderId: string; merchantOrderId: string },
-      gateId: string
+      cooldownId: string
     ) => Promise<T>
   ): Promise<T> {
     // Scope the database cooldown to this synthetic merchant. Never clear a shared collection.
     const merchantId = `test-${randomUUID()}`;
-    const gateId = `payhere:sandbox:${merchantId}`;
+    const cooldownId = `payhere:sandbox:${merchantId}`;
     jest.replaceProperty(config, "PAYHERE_MERCHANT_ID", merchantId);
     jest.replaceProperty(config, "PAYHERE_APP_ID", randomUUID());
     jest.replaceProperty(config, "PAYHERE_APP_SECRET", "test-app-secret");
     try {
-      return await body(await createAttempt(), gateId);
+      return await body(await createAttempt(), cooldownId);
     } finally {
-      await PaymentReconciliationGate.deleteOne({ _id: gateId });
+      await PaymentCooldown.deleteOne({ _id: cooldownId });
     }
   }
 
@@ -593,7 +593,7 @@ describe("PayHere SDK API with real MongoDB", () => {
         providerPaymentId: "987654321",
         lastReconciliation: { outcome: "matched" }
       });
-      const audit = await PaymentReconciliationRecord.findOne({ orderId });
+      const audit = await PaymentCheck.findOne({ orderId });
       expect(audit?.result.transactions).toHaveLength(1);
       expect(JSON.stringify(audit)).not.toContain("private@example.test");
       expect(JSON.stringify(audit)).not.toContain("card_no");
@@ -624,7 +624,7 @@ describe("PayHere SDK API with real MongoDB", () => {
   });
 
   it("should retain conflicting transaction evidence across subsequent lookups", async () => {
-    await withRetrieval(async ({ orderId, merchantOrderId }, gateId) => {
+    await withRetrieval(async ({ orderId, merchantOrderId }, cooldownId) => {
       mockRetrieval({
         status: 1,
         data: [
@@ -638,21 +638,19 @@ describe("PayHere SDK API with real MongoDB", () => {
         requiresReview: true
       });
       // Simulate an expired cooldown on this test's reservation only.
-      await PaymentReconciliationGate.updateOne(
-        { _id: gateId },
+      await PaymentCooldown.updateOne(
+        { _id: cooldownId },
         { $set: { availableAt: new Date(0) } }
       );
       mockRetrieval({ status: -1, msg: "No payments found", data: null });
       expect((await reconcile(orderId)).body.outcome).toBe("no_records");
-      const evidence = await PaymentReconciliationRecord.findOne({
+      const evidence = await PaymentCheck.findOne({
         orderId,
         "result.outcome": "review_required"
       });
       expect(evidence?.result.transactions).toHaveLength(2);
       expect((await Payment.findOne({ orderId }))?.requiresReview).toBe(true);
-      expect(
-        await PaymentReconciliationRecord.countDocuments({ orderId })
-      ).toBe(2);
+      expect(await PaymentCheck.countDocuments({ orderId })).toBe(2);
     });
   });
 
@@ -670,9 +668,7 @@ describe("PayHere SDK API with real MongoDB", () => {
         200, 429
       ]);
       expect(fetchMock).toHaveBeenCalledTimes(2);
-      expect(
-        await PaymentReconciliationRecord.countDocuments({ orderId })
-      ).toBe(1);
+      expect(await PaymentCheck.countDocuments({ orderId })).toBe(1);
     });
   });
 
@@ -698,9 +694,7 @@ describe("PayHere SDK API with real MongoDB", () => {
       expect(response.status).toBe(409);
       expect(response.body.code).toBe("PAYMENT_STATE_CHANGED");
       expect((await Order.findById(orderId))?.paymentStatus).toBe("paid");
-      expect(
-        await PaymentReconciliationRecord.countDocuments({ orderId })
-      ).toBe(0);
+      expect(await PaymentCheck.countDocuments({ orderId })).toBe(0);
     });
   });
 });

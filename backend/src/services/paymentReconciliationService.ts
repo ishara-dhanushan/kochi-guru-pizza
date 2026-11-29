@@ -3,8 +3,8 @@ import mongoose, { Types } from "mongoose";
 import config from "@config/index";
 import Order from "@models/Order";
 import Payment from "@models/Payment";
-import PaymentReconciliationGate from "@models/PaymentReconciliationGate";
-import PaymentReconciliationRecord from "@models/PaymentReconciliationRecord";
+import PaymentCooldown from "@models/PaymentCooldown";
+import PaymentCheck from "@models/PaymentCheck";
 import type { IUser } from "@models/User";
 import { toMinorUnits } from "@services/orderPricingService";
 import { getOrderForUser, toOrderResponse } from "@services/orderService";
@@ -22,7 +22,7 @@ async function reserveRetrieval(
 ): Promise<void> {
   const now = new Date();
   try {
-    await PaymentReconciliationGate.updateOne(
+    await PaymentCooldown.updateOne(
       {
         _id: `payhere:${environment}:${merchantId}`,
         availableAt: { $lte: now }
@@ -86,10 +86,7 @@ export async function reconcileOrderPayment(orderId: string, user: IUser) {
     );
   }
   // Create collections/indexes before opening a transaction, including on a fresh database.
-  await Promise.all([
-    PaymentReconciliationGate.init(),
-    PaymentReconciliationRecord.init()
-  ]);
+  await Promise.all([PaymentCooldown.init(), PaymentCheck.init()]);
   await reserveRetrieval(original.merchantId, original.environment);
   // External calls must remain outside MongoDB's retryable transaction callback.
   const result = await retrievePayHerePayments(original.merchantOrderId, {
@@ -158,7 +155,7 @@ export async function reconcileOrderPayment(orderId: string, user: IUser) {
       };
       payment.lastReconciliation = reconciliation;
       await payment.save({ session });
-      await new PaymentReconciliationRecord({
+      await new PaymentCheck({
         paymentId: payment._id,
         orderId: order._id,
         result: reconciliation
