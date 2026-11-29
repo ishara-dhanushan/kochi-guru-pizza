@@ -120,13 +120,14 @@ export default function MenuItemCard({ item }: { item: MenuItem }) {
             <select
               aria-label={`Size for ${item.name}`}
               value={selectedVariant?.size ?? ""}
+              disabled={!isHydrated}
               onChange={(e) => {
                 const v = sortedVariants.find((v) => v.size === e.target.value);
 
                 setSelectedSize(v?.size);
               }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full border border-divider-control rounded-lg px-3 py-2 text-sm bg-surface-inset text-content-main focus:outline-none focus:ring-2 focus:ring-brand/50 focus:border-brand transition-smooth cursor-pointer"
+              className="w-full border border-divider-control rounded-lg px-3 py-2 text-sm bg-surface-inset text-content-main focus:outline-none focus:ring-2 focus:ring-brand/50 focus:border-brand transition-smooth cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {sortedVariants.map((v) => (
                 <option key={v.size} value={v.size}>

@@ -52,6 +52,9 @@ test.describe("Menu browsing browser workflows", () => {
       name: `Size for ${menuItem.name}`
     });
 
+    // Wait until the hydrated size selector is interactive.
+    await expect(sizeSelect).toBeEnabled();
+
     // The existing menu component selects the large variant by default.
     await expect(sizeSelect).toHaveValue("large");
 
@@ -59,10 +62,12 @@ test.describe("Menu browsing browser workflows", () => {
 
     await sizeSelect.selectOption("medium");
 
+    await expect(sizeSelect).toHaveValue("medium");
     await expect(card.getByText("Rs. 1,450", { exact: true })).toBeVisible();
 
     await sizeSelect.selectOption("small");
 
+    await expect(sizeSelect).toHaveValue("small");
     await expect(card.getByText("Rs. 1,000", { exact: true })).toBeVisible();
   });
 });
