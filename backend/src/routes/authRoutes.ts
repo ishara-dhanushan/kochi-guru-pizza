@@ -2,9 +2,9 @@
 import { Router } from "express";
 import passport from "passport";
 import * as authController from "@controllers/authController";
-import { authenticate } from "@middleware/authenticate";
+import { authenticate } from "@middlewares/authenticate";
 import config from "@config/index";
-import { validateRequest } from "@middleware/validateRequest";
+import { validateRequest } from "@middlewares/validateRequest";
 import {
   registerSchema,
   loginSchema,

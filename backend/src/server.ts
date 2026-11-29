@@ -9,6 +9,7 @@ import authRoutes from "@routes/authRoutes";
 import menuRoutes from "@routes/menuRoutes";
 import imageRoutes from "@routes/imageRoutes";
 import orderRoutes from "@routes/orderRoutes";
+import paymentRoutes from "@routes/paymentRoutes";
 
 const app = express();
 const port = config.PORT;
@@ -56,6 +57,7 @@ app.use("/v1/auth", authRoutes);
 app.use("/v1/menu", menuRoutes);
 app.use("/v1/images", imageRoutes);
 app.use("/v1/orders", orderRoutes);
+app.use("/v1/payments", paymentRoutes);
 
 // Root route
 app.get("/", (req, res) => {

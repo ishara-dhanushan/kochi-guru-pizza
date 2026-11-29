@@ -25,6 +25,7 @@ describe("Payment model schema and indexes", () => {
     expect(payment.status).toBe("pending");
     expect(payment.currency).toBe("LKR");
     expect(payment.provider).toBe("payhere");
+    expect(payment.requiresReview).toBe(false);
   });
 
   it.each(["orderId", "merchantId", "merchantOrderId", "environment"])(
@@ -74,6 +75,18 @@ describe("Payment model schema and indexes", () => {
     const payment = makePayment();
     expect(payment.providerPaymentId).toBeUndefined();
     await expect(payment.validate()).resolves.toBeUndefined();
+  });
+
+  it("should retain a conflicting reported gateway identifier for review", async () => {
+    const payment = makePayment({
+      status: "paid",
+      providerPaymentId: "12345",
+      conflictingProviderPaymentId: "67890",
+      requiresReview: true
+    });
+    await expect(payment.validate()).resolves.toBeUndefined();
+    expect(payment.requiresReview).toBe(true);
+    expect(payment.conflictingProviderPaymentId).toBe("67890");
   });
 
   it("should define a unique merchant reference index", () => {

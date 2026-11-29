@@ -1,8 +1,10 @@
 // src/services/orderService.ts
 import { createHash } from "node:crypto";
 import { Types } from "mongoose";
+import config from "@config/index";
 import Order from "@models/Order";
 import type { IOrder, OrderStatus } from "@models/Order";
+import type { IUser } from "@models/User";
 import type { CreateOrderInput, ListOrdersQuery } from "@schemas/orderSchemas";
 import { getOrderPricing } from "@services/orderPricingService";
 import { OrderError } from "@utils/OrderError";
@@ -151,9 +153,8 @@ async function createOrderOnce(userId: string, input: CreateOrderInput) {
     return validateExistingOrder(existingOrder, requestHash);
   }
 
-  // Online payments will be enabled only after the PayHere
-  // integration and payment verification are implemented.
-  if (input.paymentMethod === "online") {
+  // New online orders are controlled by the payment initiation flag.
+  if (input.paymentMethod === "online" && !config.PAYHERE_ENABLED) {
     throw new OrderError(
       503,
       "ONLINE_PAYMENT_UNAVAILABLE",
@@ -163,6 +164,14 @@ async function createOrderOnce(userId: string, input: CreateOrderInput) {
 
   // Retrieve current menu prices, availability and discounts.
   const pricing = await getOrderPricing(input.items, input.deliveryType);
+
+  if (input.paymentMethod === "online" && pricing.total <= 0) {
+    throw new OrderError(
+      409,
+      "INVALID_PAYMENT_AMOUNT",
+      "Online payment requires a positive order total"
+    );
+  }
 
   try {
     const order = await Order.create({
@@ -227,6 +236,21 @@ export async function createOrder(userId: string, input: CreateOrderInput) {
 
     throw error;
   }
+}
+
+// Retrieve a single order for its owner or an authorized staff member.
+export async function getOrderForUser(orderId: string, user: IUser) {
+  const canReadAll = user.role === "admin" || user.role === "staff";
+  const order = await Order.findOne({
+    _id: orderId,
+    ...(canReadAll ? {} : { userId: String(user._id) })
+  });
+
+  if (!order) {
+    throw new OrderError(404, "ORDER_NOT_FOUND", "Order not found");
+  }
+
+  return order;
 }
 
 // Retrieve paginated orders, optionally restricted to one user.
@@ -294,6 +318,19 @@ async function updateOrderStatusOnce(orderId: string, nextStatus: OrderStatus) {
       409,
       "PAYMENT_NOT_VERIFIED",
       "Online payment must be verified before processing the order"
+    );
+  }
+
+  // An outstanding payment must be resolved before cancelling the order.
+  if (
+    nextStatus === "cancelled" &&
+    order.paymentMethod === "online" &&
+    order.paymentStatus === "pending"
+  ) {
+    throw new OrderError(
+      409,
+      "PAYMENT_PENDING",
+      "Resolve the outstanding payment before cancelling the order"
     );
   }
 

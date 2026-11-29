@@ -9,6 +9,7 @@ import config from "@config/index";
 import User from "@models/User";
 import MenuItem from "@models/MenuItem";
 import Order from "@models/Order";
+import Payment from "@models/Payment";
 
 export interface OrderTestData {
   customerId: Types.ObjectId;
@@ -112,6 +113,12 @@ class OrderFixtureScope {
 
   async cleanup(): Promise<void> {
     // Never delete all records from a shared test collection.
+    const orders = await Order.find({
+      userId: { $in: this.userIds }
+    }).select("_id");
+    await Payment.deleteMany({
+      orderId: { $in: orders.map((order) => order._id) }
+    });
     await Order.deleteMany({
       userId: { $in: this.userIds }
     });
@@ -175,7 +182,12 @@ export function useOrderFixtures() {
     }
 
     // Create/verify indexes required for authentication and checkout.
-    await Promise.all([User.init(), MenuItem.init(), Order.init()]);
+    await Promise.all([
+      User.init(),
+      MenuItem.init(),
+      Order.init(),
+      Payment.init()
+    ]);
   });
 
   beforeEach(async () => {

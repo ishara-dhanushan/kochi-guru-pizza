@@ -13,11 +13,17 @@ import {
   updateOrderStatus
 } from "@services/orderService";
 
-// Mock only the database-dependent pricing lookup. The pure pricing function
+// Mock the database-dependent pricing lookup. The pure pricing function
 // is covered separately by orderPricingService.test.ts.
 jest.mock("@services/orderPricingService", () => ({
   __esModule: true,
   getOrderPricing: jest.fn()
+}));
+
+// Do not load application credentials for isolated order service tests.
+jest.mock("@config/index", () => ({
+  __esModule: true,
+  default: { PAYHERE_ENABLED: false }
 }));
 
 const userId = "699bee908b3c7b09a0bcb84f";

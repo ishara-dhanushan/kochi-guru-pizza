@@ -1,13 +1,17 @@
 // src/routes/orderRoutes.ts
 import { Router } from "express";
 import * as orderController from "@controllers/orderController";
-import { authenticate } from "@middleware/authenticate";
-import { authorize } from "@middleware/authorize";
-import { validateRequest } from "@middleware/validateRequest";
+import * as paymentController from "@controllers/paymentController";
+import { authenticate } from "@middlewares/authenticate";
+import { authorize } from "@middlewares/authorize";
+import { validateRequest } from "@middlewares/validateRequest";
+import { noStore } from "@middlewares/noStore";
 import {
   createOrderSchema,
+  getOrderSchema,
   updateOrderStatusSchema
 } from "@schemas/orderSchemas";
+import { initiatePaymentSchema } from "@schemas/paymentSchemas";
 
 const router = Router();
 
@@ -15,11 +19,7 @@ const router = Router();
 router.use(authenticate);
 
 // Order responses contain customer and transaction information.
-router.use((_req, res, next) => {
-  res.setHeader("Cache-Control", "no-store");
-
-  next();
-});
+router.use(noStore);
 
 // Customer-facing order routes.
 router.post(
@@ -29,6 +29,18 @@ router.post(
 );
 
 router.get("/me", orderController.listMyOrders);
+
+router.get("/:id", validateRequest(getOrderSchema), orderController.getOrder);
+router.get(
+  "/:id/payments",
+  validateRequest(getOrderSchema),
+  paymentController.listPayments
+);
+router.post(
+  "/:id/payments",
+  validateRequest(initiatePaymentSchema),
+  paymentController.initiatePayment
+);
 
 // Operational order routes — administrators and staff only.
 router.get("/", authorize("admin", "staff"), orderController.listAllOrders);

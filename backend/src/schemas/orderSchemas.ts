@@ -104,11 +104,18 @@ export const listOrdersQuerySchema = z.strictObject({
     .pipe(z.number().int().min(1).max(100))
 });
 
+// Reuse the order identifier contract for order and payment routes.
+export const orderParamsSchema = z.object({
+  id: objectIdSchema
+});
+
+export const getOrderSchema = z.object({
+  params: orderParamsSchema
+});
+
 // Only allow changing the order status through this endpoint.
 export const updateOrderStatusSchema = z.object({
-  params: z.object({
-    id: objectIdSchema
-  }),
+  params: orderParamsSchema,
   body: z.strictObject({
     status: z.enum(ORDER_STATUSES)
   })

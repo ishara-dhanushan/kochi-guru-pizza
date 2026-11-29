@@ -1,6 +1,7 @@
 // tests/unit/paymentSchemas.test.ts
 import { describe, expect, it } from "@jest/globals";
 import {
+  initiatePaymentSchema,
   payHereNotificationBodySchema,
   payHereNotificationSchema
 } from "@schemas/paymentSchemas";
@@ -114,5 +115,72 @@ describe("PayHere payment notification schema", () => {
       custom_1: "unused"
     });
     expect(parsed).toEqual(validNotification);
+  });
+});
+
+describe("Payment initiation request validation", () => {
+  const validRequest = {
+    params: { id: "699BEE908B3C7B09A0BCB84F" },
+    body: {
+      firstName: "Test",
+      lastName: "Customer",
+      address: "123 Main Street",
+      city: "Colombo",
+      country: "Sri Lanka"
+    }
+  };
+
+  it("should normalize the order identifier and billing text", () => {
+    const parsed = initiatePaymentSchema.parse({
+      ...validRequest,
+      body: { ...validRequest.body, firstName: " Test " }
+    });
+    expect(parsed.params.id).toBe(validRequest.params.id.toLowerCase());
+    expect(parsed.body.firstName).toBe("Test");
+  });
+
+  it.each(["firstName", "lastName", "address", "city", "country"] as const)(
+    "should reject missing billing field %s",
+    (field) => {
+      expect(
+        initiatePaymentSchema.safeParse({
+          ...validRequest,
+          body: { ...validRequest.body, [field]: " " }
+        }).success
+      ).toBe(false);
+    }
+  );
+
+  it.each(["amount", "hash", "merchant_id", "paymentStatus"])(
+    "should reject client-supplied payment field %s",
+    (field) => {
+      expect(
+        initiatePaymentSchema.safeParse({
+          ...validRequest,
+          body: { ...validRequest.body, [field]: "untrusted" }
+        }).success
+      ).toBe(false);
+    }
+  );
+
+  it.each(["<script>", "abc\n123", "a\u007fb", "a\u0085b"])(
+    "should reject non-plain-text billing value %s",
+    (address) => {
+      expect(
+        initiatePaymentSchema.safeParse({
+          ...validRequest,
+          body: { ...validRequest.body, address }
+        }).success
+      ).toBe(false);
+    }
+  );
+
+  it("should reject a malformed order identifier", () => {
+    expect(
+      initiatePaymentSchema.safeParse({
+        ...validRequest,
+        params: { id: "invalid" }
+      }).success
+    ).toBe(false);
   });
 });

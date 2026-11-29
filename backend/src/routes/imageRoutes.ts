@@ -1,7 +1,7 @@
 import { Router } from "express";
 import multer from "multer";
-import { authenticate } from "@middleware/authenticate";
-import { authorize } from "@middleware/authorize";
+import { authenticate } from "@middlewares/authenticate";
+import { authorize } from "@middlewares/authorize";
 import {
   uploadImage,
   deleteImage,

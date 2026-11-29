@@ -21,6 +21,9 @@ export interface IPayment extends Document {
   merchantId: string;
   merchantOrderId: string;
   providerPaymentId?: string;
+  // Gateway payment IDs are reported but are not covered by the checksum.
+  conflictingProviderPaymentId?: string;
+  requiresReview: boolean;
 
   // Store monetary values as integer minor units.
   amountMinor: number;
@@ -69,6 +72,15 @@ const PaymentSchema = new Schema<IPayment>(
     providerPaymentId: {
       type: String,
       maxlength: 128
+    },
+    conflictingProviderPaymentId: {
+      type: String,
+      maxlength: 128
+    },
+    requiresReview: {
+      type: Boolean,
+      default: false,
+      required: true
     },
     amountMinor: {
       type: Number,

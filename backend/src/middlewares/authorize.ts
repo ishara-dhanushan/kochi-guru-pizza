@@ -1,4 +1,4 @@
-// src/middleware/authorize.ts
+// src/middlewares/authorize.ts
 import { Request, Response, NextFunction } from "express";
 import { IUser } from "@models/User";
 

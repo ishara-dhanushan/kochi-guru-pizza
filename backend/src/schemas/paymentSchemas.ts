@@ -1,5 +1,6 @@
 // src/schemas/paymentSchemas.ts
 import { z } from "zod";
+import { orderParamsSchema } from "@schemas/orderSchemas";
 
 export const PAYHERE_STATUS_CODES = ["2", "0", "-1", "-2", "-3"] as const;
 
@@ -25,4 +26,36 @@ export const payHereNotificationSchema = z.object({
 
 export type PayHereNotification = z.infer<
   typeof payHereNotificationSchema
+>["body"];
+
+// Payment initiation accepts billing details, never prices or gateway fields.
+const billingText = (maxLength: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(maxLength)
+    .refine(
+      (value) =>
+        !/[<>]/.test(value) &&
+        Array.from(value).every((character) => {
+          const code = character.charCodeAt(0);
+          return code >= 32 && (code < 127 || code > 159);
+        }),
+      "Billing details must contain plain text"
+    );
+
+export const initiatePaymentSchema = z.object({
+  params: orderParamsSchema,
+  body: z.strictObject({
+    firstName: billingText(100),
+    lastName: billingText(100),
+    address: billingText(500),
+    city: billingText(100),
+    country: billingText(100)
+  })
+});
+
+export type InitiatePaymentInput = z.infer<
+  typeof initiatePaymentSchema
 >["body"];

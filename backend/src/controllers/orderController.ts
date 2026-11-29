@@ -74,6 +74,22 @@ export const createOrder = async (
 };
 
 /**
+ * GET /v1/orders/:id
+ * Protected — order owner, administrator or staff.
+ */
+export const getOrder = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const order = await orderService.getOrderForUser(
+      String(req.params.id),
+      req.user as IUser
+    );
+    res.json({ order: orderService.toOrderResponse(order) });
+  } catch (error) {
+    handleOrderError(res, error, "getOrder");
+  }
+};
+
+/**
  * GET /v1/orders/me
  * Protected — list only the authenticated user's orders.
  */

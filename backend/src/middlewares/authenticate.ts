@@ -1,4 +1,4 @@
-// src/middleware/authenticate.ts
+// src/middlewares/authenticate.ts
 import { Request, Response, NextFunction } from "express";
 import passport from "passport";
 import { IUser } from "@models/User";
