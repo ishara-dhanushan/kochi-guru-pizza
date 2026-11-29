@@ -355,12 +355,12 @@ function setItemsSelected(selectedItems: CartItem[], selected: boolean): void {
 
 // Remove only quantities included in a successfully completed checkout.
 // Unselected items and additional quantities must remain in the cart.
-function removePurchasedItems(purchasedItems: PurchasedCartItem[]): void {
+function removePurchasedItems(purchasedItems: PurchasedCartItem[]): boolean {
   const purchasedQuantities = new Map<string, number>();
 
   for (const item of purchasedItems) {
     if (!isValidQuantity(item.quantity)) {
-      return;
+      return false;
     }
 
     const key = getCartItemKey({
@@ -371,7 +371,7 @@ function removePurchasedItems(purchasedItems: PurchasedCartItem[]): void {
     const quantity = (purchasedQuantities.get(key) ?? 0) + item.quantity;
 
     if (!isValidQuantity(quantity)) {
-      return;
+      return false;
     }
 
     purchasedQuantities.set(key, quantity);
@@ -392,7 +392,43 @@ function removePurchasedItems(purchasedItems: PurchasedCartItem[]): void {
     })
     .filter((item) => item.quantity > 0);
 
-  saveCart(updatedItems);
+  return saveCart(updatedItems);
+}
+
+// Claim completion before deducting quantities. If the browser crashes after
+// the claim, retain the cart for manual review instead of deducting twice.
+// Web Locks coordinate tabs; without them, do not perform automatic deductions.
+async function removePurchasedItemsForOrder(
+  orderId: string,
+  purchasedItems: PurchasedCartItem[],
+  canComplete: () => boolean
+): Promise<"removed" | "already_processed" | "retained"> {
+  if (
+    !/^[a-f0-9]{24}$/.test(orderId) ||
+    !purchasedItems.length ||
+    !navigator.locks?.request ||
+    storageUnavailable
+  ) {
+    return "retained";
+  }
+  try {
+    return await navigator.locks.request(
+      "kochi-guru-pizza-cart-completion",
+      (): "removed" | "already_processed" | "retained" => {
+        // The checkout may have unmounted or the account may have changed while waiting.
+        if (!canComplete() || storageUnavailable) return "retained";
+        const receiptKey = `kochi-guru-pizza-cart-completed:${orderId}`;
+        if (window.localStorage.getItem(receiptKey) !== null)
+          return "already_processed";
+        window.localStorage.setItem(receiptKey, "1");
+        return removePurchasedItems(purchasedItems) && !storageUnavailable
+          ? "removed"
+          : "retained";
+      }
+    );
+  } catch {
+    return "retained";
+  }
 }
 
 function clearCart(): void {
@@ -428,6 +464,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       setItemSelected,
       setItemsSelected,
       removePurchasedItems,
+      removePurchasedItemsForOrder,
       clearCart
     };
   }, [snapshot]);

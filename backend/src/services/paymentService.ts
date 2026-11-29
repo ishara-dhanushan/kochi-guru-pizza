@@ -23,8 +23,8 @@ import { PaymentError } from "@utils/PaymentError";
 
 let indexesPromise: Promise<unknown> | undefined;
 
-// Ensure the uniqueness constraints are installed before issuing a signed request.
-async function ensurePaymentIndexes(): Promise<void> {
+// Ensure the uniqueness constraints are installed before reading or issuing a payment.
+export async function ensurePaymentIndexes(): Promise<void> {
   if (!indexesPromise) {
     indexesPromise = Payment.createIndexes().catch((error) => {
       indexesPromise = undefined;
@@ -52,6 +52,8 @@ function toPaymentResponse(payment: IPayment) {
     status: payment.status,
     paidAt: payment.paidAt,
     requiresReview: payment.requiresReview,
+    lastReconciledAt: payment.lastReconciliation?.checkedAt,
+    reconciliationOutcome: payment.lastReconciliation?.outcome,
     createdAt: payment.createdAt,
     updatedAt: payment.updatedAt
   };
@@ -62,22 +64,22 @@ export function getPaymentAvailability() {
   return { enabled: config.PAYHERE_ENABLED === true };
 }
 
-export async function listPayments(orderId: string, user: IUser) {
+export async function getPayment(orderId: string, user: IUser) {
   await getOrderForUser(orderId, user);
-  const payments = await Payment.find({ orderId }).sort({
-    createdAt: -1,
-    _id: -1
-  });
+  await ensurePaymentIndexes();
+  const payment = await Payment.findOne({ orderId });
+  if (!payment) return null;
 
-  return payments.map((payment) => ({
+  return {
     ...toPaymentResponse(payment),
     ...(canReadAllOrders(user)
       ? {
           providerPaymentId: payment.providerPaymentId,
-          conflictingProviderPaymentId: payment.conflictingProviderPaymentId
+          conflictingProviderPaymentId: payment.conflictingProviderPaymentId,
+          lastReconciliation: payment.lastReconciliation
         }
       : {})
-  }));
+  };
 }
 
 // Database transactions contain no network calls or other external side effects.

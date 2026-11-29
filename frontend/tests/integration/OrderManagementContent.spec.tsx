@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import OrderManagementContent from "@app/dashboard/orders/components/OrderManagementContent";
 import { ApiError } from "@lib/ApiError";
-import { customer, makeOrder } from "../fixtures/data";
+import { customer, makeOrder, makePayment } from "../fixtures/data";
 
 const mocks = vi.hoisted(() => ({
   request: vi.fn(),
@@ -89,6 +89,41 @@ describe("Staff/admin order management", () => {
       expect(screen.getAllByText("Rs. 2,900.5").length).toBeGreaterThan(0);
     }
   );
+
+  it("should reconcile an online payment and refresh its verified details", async () => {
+    const order = makeOrder({
+      paymentMethod: "online",
+      paymentStatus: "pending"
+    });
+    const verified = { ...order, paymentStatus: "paid" as const };
+    mocks.request
+      .mockResolvedValueOnce(response([order]))
+      .mockResolvedValueOnce({ payment: makePayment() })
+      .mockResolvedValueOnce({ outcome: "matched", order: verified })
+      .mockResolvedValueOnce({
+        payment: makePayment({ status: "paid", providerPaymentId: "987654321" })
+      });
+    render(<OrderManagementContent />);
+    await userEvent
+      .setup()
+      .click(await screen.findByText("View Order Details"));
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "View Payment Details" }));
+    await userEvent
+      .setup()
+      .click(
+        await screen.findByRole("button", { name: "Reconcile with PayHere" })
+      );
+    expect(
+      await screen.findByText(/Reported gateway ID: 987654321/)
+    ).toBeVisible();
+    expect(screen.getByText("Payment checked against PayHere.")).toBeVisible();
+    expect(mocks.request).toHaveBeenCalledWith(
+      `/orders/${order._id}/payments/reconcile`,
+      { method: "POST", cache: "no-store", retryTransientErrors: false }
+    );
+  });
 
   it("should filter operational orders by status", async () => {
     mocks.request.mockResolvedValue(response([]));

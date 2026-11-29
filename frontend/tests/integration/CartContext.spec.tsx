@@ -3,7 +3,15 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 import { CartProvider, useCart } from "@contexts/CartContext";
-import { cartPasta, cartPizza, pasta, pizza, PIZZA_ID } from "../fixtures/data";
+import {
+  cartPasta,
+  cartPizza,
+  pasta,
+  pizza,
+  PIZZA_ID,
+  makeOrder
+} from "../fixtures/data";
+import { installCartLocks } from "../fixtures/cartLocks";
 
 const STORAGE_KEY = "kochi-guru-pizza-cart-v1";
 
@@ -50,6 +58,32 @@ function CartProbe() {
         }
       >
         Confirm two pizzas
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          const items = [
+            {
+              menuItemId: PIZZA_ID,
+              selectedSize: "medium" as const,
+              quantity: 2
+            }
+          ];
+          void Promise.all([
+            cart.removePurchasedItemsForOrder(
+              makeOrder()._id,
+              items,
+              () => true
+            ),
+            cart.removePurchasedItemsForOrder(
+              makeOrder()._id,
+              items,
+              () => true
+            )
+          ]);
+        }}
+      >
+        Complete same online order twice
       </button>
       <button type="button" onClick={cart.clearCart}>
         Clear cart
@@ -140,6 +174,60 @@ describe("CartProvider persistence and quantity operations", () => {
     await user.click(screen.getByRole("button", { name: "Add another pizza" }));
 
     expect(readItems()[0]).toMatchObject({ quantity: 3, selected: false });
+  });
+
+  it("should deduct an online order at most once despite duplicate completions", async () => {
+    const restore = installCartLocks();
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify([cartPizza({ quantity: 6 })])
+      );
+      render(
+        <CartProvider>
+          <CartProbe />
+        </CartProvider>
+      );
+      const button = screen.getByRole("button", {
+        name: "Complete same online order twice"
+      });
+      await userEvent.setup().click(button);
+      await waitFor(() =>
+        expect(screen.getByTestId("count")).toHaveTextContent("4")
+      );
+      await userEvent.setup().click(button);
+      expect(readItems()[0].quantity).toBe(4);
+    } finally {
+      restore();
+    }
+  });
+
+  it("should retain cart quantities if Web Locks are unavailable", async () => {
+    const previous = Object.getOwnPropertyDescriptor(window.navigator, "locks");
+    Object.defineProperty(window.navigator, "locks", {
+      configurable: true,
+      value: undefined
+    });
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify([cartPizza({ quantity: 4 })])
+      );
+      render(
+        <CartProvider>
+          <CartProbe />
+        </CartProvider>
+      );
+      await userEvent.setup().click(
+        screen.getByRole("button", {
+          name: "Complete same online order twice"
+        })
+      );
+      expect(readItems()[0].quantity).toBe(4);
+    } finally {
+      if (previous) Object.defineProperty(window.navigator, "locks", previous);
+      else Reflect.deleteProperty(window.navigator, "locks");
+    }
   });
 
   it("should remove only purchased quantities after checkout", async () => {

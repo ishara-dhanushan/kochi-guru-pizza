@@ -6,6 +6,7 @@ import type {
   PayHereNotification
 } from "@schemas/paymentSchemas";
 import * as paymentService from "@services/paymentService";
+import { reconcileOrderPayment } from "@services/paymentReconciliationService";
 import { OrderError } from "@utils/OrderError";
 import { PaymentError } from "@utils/PaymentError";
 
@@ -34,16 +35,31 @@ export const getPaymentAvailability = (_req: Request, res: Response): void => {
   res.json(paymentService.getPaymentAvailability());
 };
 
-export const listPayments = async (
+export const reconcilePayment = async (
   req: Request,
   res: Response
 ): Promise<void> => {
   try {
-    const payments = await paymentService.listPayments(
+    const result = await reconcileOrderPayment(
       String(req.params.id),
       req.user as IUser
     );
-    res.json({ payments });
+    res.json(result);
+  } catch (error) {
+    handlePaymentError(res, error);
+  }
+};
+
+export const getPayment = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  try {
+    const payment = await paymentService.getPayment(
+      String(req.params.id),
+      req.user as IUser
+    );
+    res.json({ payment });
   } catch (error) {
     handlePaymentError(res, error);
   }

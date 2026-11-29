@@ -27,6 +27,18 @@ describe("Operational order transition policy", () => {
     }
   });
 
+  it("should block all transitions while an online payment is pending", () => {
+    expect(
+      getAllowedNextStatuses(
+        makeOrder({
+          status: "pending",
+          paymentMethod: "online",
+          paymentStatus: "pending"
+        })
+      )
+    ).toEqual([]);
+  });
+
   it("should block fulfilment of unverified online payments", () => {
     expect(
       getAllowedNextStatuses(

@@ -17,6 +17,7 @@ import {
   pasta,
   pizza
 } from "../fixtures/data";
+import { installCartLocks } from "../fixtures/cartLocks";
 
 const mocks = vi.hoisted(() => ({
   replace: vi.fn(),
@@ -93,11 +94,14 @@ async function submitOrder() {
   await userEvent.setup().click(submit);
 }
 
+let restoreCartLocks: (() => void) | undefined;
 afterEach(() => {
   delete window.payhere;
+  restoreCartLocks?.();
 });
 
 beforeEach(() => {
+  restoreCartLocks = installCartLocks();
   mocks.replace.mockReset();
   mocks.request.mockReset();
   mocks.saveReturnTo.mockReset();

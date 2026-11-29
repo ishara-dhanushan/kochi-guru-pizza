@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import OrdersContent from "@app/orders/components/OrdersContent";
-import { customer, makeOrder } from "../fixtures/data";
+import { customer, makeOrder, makePayment } from "../fixtures/data";
 
 const mocks = vi.hoisted(() => ({
   replace: vi.fn(),
@@ -57,6 +57,39 @@ describe("OrdersContent history and recovery workflows", () => {
     await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/login"));
     expect(mocks.saveReturnTo).toHaveBeenCalledWith("/orders");
     expect(mocks.request).not.toHaveBeenCalled();
+  });
+
+  it("should display online payment details on demand without exposing reconciliation controls", async () => {
+    const order = makeOrder({
+      paymentMethod: "online",
+      paymentStatus: "pending"
+    });
+    mocks.request
+      .mockResolvedValueOnce({ ...response(), orders: [order] })
+      .mockResolvedValueOnce({ payment: makePayment() });
+    render(<OrdersContent />);
+    await userEvent.setup().click(
+      await screen.findByRole("heading", {
+        name: `#${order._id.slice(-8).toUpperCase()}`
+      })
+    );
+    expect(mocks.request).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByRole("link", { name: "Check Existing Payment" })
+    ).toHaveAttribute("href", `/orders/${order._id}/payment`);
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "View Payment Details" }));
+    expect(
+      await screen.findByText(/Payment reference: merchant-reference-1/)
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Reconcile with PayHere" })
+    ).not.toBeInTheDocument();
+    expect(mocks.request).toHaveBeenLastCalledWith(
+      `/orders/${order._id}/payments`,
+      { cache: "no-store" }
+    );
   });
 
   it("should display the customer's saved order snapshots", async () => {

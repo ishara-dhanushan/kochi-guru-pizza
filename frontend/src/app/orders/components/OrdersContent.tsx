@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 
 import { useAuth } from "@contexts/AuthContext";
+import PaymentDetails from "@components/PaymentDetails";
 import { saveAuthReturnTo } from "@lib/authRedirect";
 import { formatCartPrice } from "@lib/cartPricing";
 import { orderService } from "@services/orderService";
@@ -225,6 +226,23 @@ function OrderHistoryCard({ order }: { order: OrderRecord }) {
             )}
           </dl>
         </div>
+
+        {order.paymentMethod === "online" && (
+          <>
+            <PaymentDetails key={order._id} orderId={order._id} />
+            {order.status === "pending" &&
+              ["unpaid", "pending"].includes(order.paymentStatus) && (
+                <Link
+                  href={`/orders/${encodeURIComponent(order._id)}/payment`}
+                  className="inline-flex mt-4 px-4 py-2 rounded-xl bg-brand hover:bg-brand-hover text-brand-on text-sm font-semibold"
+                >
+                  {order.paymentStatus === "unpaid"
+                    ? "Resume Payment"
+                    : "Check Existing Payment"}
+                </Link>
+              )}
+          </>
+        )}
 
         <div className="border-t border-divider-standard mt-6 pt-5 space-y-3">
           <div className="flex justify-between gap-3 text-sm">

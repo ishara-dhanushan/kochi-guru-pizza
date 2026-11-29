@@ -12,6 +12,7 @@ import {
 import toast from "react-hot-toast";
 
 import { useAuth } from "@contexts/AuthContext";
+import PaymentDetails from "@components/PaymentDetails";
 import { ApiError } from "@lib/ApiError";
 import { formatCartPrice } from "@lib/cartPricing";
 import { getAllowedNextStatuses, ORDER_STATUS_LABELS } from "@lib/orderStatus";
@@ -67,7 +68,15 @@ interface OrderCardProps {
   onUpdate: (order: OrderRecord, status: OrderStatus) => Promise<void>;
 }
 
-function OrderManagementCard({ order, updating, onUpdate }: OrderCardProps) {
+function OrderManagementCard({
+  order: initialOrder,
+  updating,
+  onUpdate
+}: OrderCardProps) {
+  const [reconciledOrder, setReconciledOrder] = useState<OrderRecord | null>(
+    null
+  );
+  const order = reconciledOrder ?? initialOrder;
   const [nextStatus, setNextStatus] = useState<OrderStatus | "">("");
   const [confirmCancellation, setConfirmCancellation] = useState(false);
   const allowedStatuses = getAllowedNextStatuses(order);
@@ -212,6 +221,19 @@ function OrderManagementCard({ order, updating, onUpdate }: OrderCardProps) {
               </div>
             )}
           </dl>
+
+          {order.paymentMethod === "online" && (
+            <PaymentDetails
+              key={order._id}
+              orderId={order._id}
+              operational
+              onReconciled={(updatedOrder) => {
+                setReconciledOrder(updatedOrder);
+                setNextStatus("");
+                setConfirmCancellation(false);
+              }}
+            />
+          )}
 
           <div className="border-t border-divider-standard pt-4 space-y-2 text-sm">
             <div className="flex justify-between gap-3">

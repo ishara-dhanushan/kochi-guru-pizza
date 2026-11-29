@@ -2,6 +2,7 @@
 import type { CartItem } from "@typings/cart";
 import type { MenuItem } from "@typings/menu";
 import type { OrderRecord } from "@typings/order";
+import type { PaymentRecord } from "@typings/payment";
 import type { User } from "@typings/user";
 
 // Realistic, deterministic records shared by the unit and component suites.
@@ -98,6 +99,26 @@ export function makeOrder(overrides: Partial<OrderRecord> = {}): OrderRecord {
     paymentStatus: "unpaid",
     createdAt: "2026-11-21T10:00:00.000Z",
     updatedAt: "2026-11-21T10:00:00.000Z",
+    ...overrides
+  };
+}
+
+export function makePayment(
+  overrides: Partial<PaymentRecord> = {}
+): PaymentRecord {
+  const order = makeOrder();
+  return {
+    _id: "eeeeeeeeeeeeeeeeeeeeeeee",
+    orderId: order._id,
+    provider: "payhere",
+    environment: "sandbox",
+    merchantOrderId: "merchant-reference-1",
+    amountMinor: Math.round(order.total * 100),
+    currency: "LKR",
+    status: "pending",
+    requiresReview: false,
+    createdAt: order.createdAt,
+    updatedAt: order.updatedAt,
     ...overrides
   };
 }

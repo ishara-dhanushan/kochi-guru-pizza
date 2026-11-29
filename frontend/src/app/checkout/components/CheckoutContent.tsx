@@ -26,7 +26,7 @@ import {
 } from "@lib/cartPricing";
 import { orderService } from "@services/orderService";
 import { usePaymentAvailability } from "@/hooks/usePaymentAvailability";
-import OnlinePaymentContent from "./OnlinePaymentContent";
+import OnlinePaymentContent from "@components/OnlinePaymentContent";
 
 import type {
   CreateOrderPayload,
@@ -134,7 +134,12 @@ export default function CheckoutContent() {
   const router = useRouter();
 
   const { user, loading: authLoading } = useAuth();
-  const { items, isHydrated, removePurchasedItems } = useCart();
+  const {
+    items,
+    isHydrated,
+    removePurchasedItems,
+    removePurchasedItemsForOrder
+  } = useCart();
   const { menuState, refreshMenu } = useCartMenu();
   const onlinePaymentsAvailable = usePaymentAvailability(
     !!user && !authLoading
@@ -159,6 +164,7 @@ export default function CheckoutContent() {
   const [confirmation, setConfirmation] = useState<CreateOrderResponse | null>(
     null
   );
+  const [cartNeedsReview, setCartNeedsReview] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -220,7 +226,7 @@ export default function CheckoutContent() {
     subtotal !== undefined &&
     withinOrderLimits;
 
-  const completeOrder = (response: CreateOrderResponse) => {
+  const completeOrder = async (response: CreateOrderResponse) => {
     const { order } = response;
     if (
       !user ||
@@ -237,18 +243,29 @@ export default function CheckoutContent() {
       return;
     }
     completedOrderRef.current = order._id;
+    // Remove only quantities included in the confirmed order.
+    const purchasedItems = order.items.map((item) => ({
+      menuItemId: item.menuItemId,
+      selectedSize: item.selectedSize,
+      quantity: item.qty
+    }));
+    if (order.paymentMethod === "online") {
+      const result = await removePurchasedItemsForOrder(
+        order._id,
+        purchasedItems,
+        () => activeUserRef.current === order.userId
+      );
+      if (activeUserRef.current !== order.userId) {
+        completedOrderRef.current = null;
+        return;
+      }
+      setCartNeedsReview(result !== "removed");
+    } else {
+      removePurchasedItems(purchasedItems);
+    }
     setConfirmation(response);
     clearPendingAttempt();
     setPendingAttempt(null);
-
-    // Remove only quantities included in the confirmed order.
-    removePurchasedItems(
-      order.items.map((item) => ({
-        menuItemId: item.menuItemId,
-        selectedSize: item.selectedSize,
-        quantity: item.qty
-      }))
-    );
   };
 
   const submitAttempt = async (attempt: PendingAttempt) => {
@@ -276,12 +293,12 @@ export default function CheckoutContent() {
           response.order.paymentStatus === "paid" &&
           response.order.status !== "cancelled"
         ) {
-          completeOrder(response);
+          await completeOrder(response);
         } else {
           setOnlineOrder(response);
         }
       } else {
-        completeOrder(response);
+        await completeOrder(response);
       }
     } catch (error) {
       const authenticationFailed =
@@ -433,6 +450,13 @@ export default function CheckoutContent() {
             <p className="text-content-muted mt-3">
               Your order has been received and is awaiting confirmation.
             </p>
+            {order.paymentMethod === "online" && cartNeedsReview && (
+              <p className="text-sm text-warning mt-3">
+                Payment is verified. Cart quantities were not deducted again or
+                could not be updated safely. Review your cart before placing
+                another order.
+              </p>
+            )}
 
             {replayed && (
               <p className="text-sm text-content-muted mt-3">
@@ -617,7 +641,7 @@ export default function CheckoutContent() {
         order={onlineOrder.order}
         onlinePaymentsAvailable={onlinePaymentsAvailable}
         onVerified={(order: OrderRecord) =>
-          completeOrder({ order, replayed: onlineOrder.replayed })
+          void completeOrder({ order, replayed: onlineOrder.replayed })
         }
       />
     );

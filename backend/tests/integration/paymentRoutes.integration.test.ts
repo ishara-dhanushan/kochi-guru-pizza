@@ -7,6 +7,8 @@ import app from "@/server";
 import config from "@config/index";
 import Order from "@models/Order";
 import Payment from "@models/Payment";
+import PaymentReconciliationGate from "@models/PaymentReconciliationGate";
+import PaymentReconciliationRecord from "@models/PaymentReconciliationRecord";
 import { useOrderFixtures } from "./helpers/orderFixtures";
 
 // Use synthetic credentials and the dedicated MongoDB database. No test
@@ -23,7 +25,9 @@ jest.mock("@config/index", () => ({
     PAYHERE_SANDBOX: true,
     PAYHERE_MERCHANT_ID: "1234567",
     PAYHERE_MERCHANT_SECRET: "test-merchant-secret",
-    PAYHERE_NOTIFY_URL: "https://example.test/v1/payments/payhere/notify"
+    PAYHERE_NOTIFY_URL: "https://example.test/v1/payments/payhere/notify",
+    PAYHERE_APP_ID: "",
+    PAYHERE_APP_SECRET: ""
   }
 }));
 
@@ -258,7 +262,35 @@ describe("PayHere SDK API with real MongoDB", () => {
     expect(await Payment.countDocuments({ orderId })).toBe(1);
   });
 
-  it("should permit only the owner and operational users to read order and payment history", async () => {
+  it.each(["paid", "failed", "cancelled"] as const)(
+    "should reject another payment record after %s at the database level",
+    async (status) => {
+      const { orderId } = await createAttempt();
+      await Payment.updateOne({ orderId }, { $set: { status } });
+      await expect(
+        Payment.create({
+          orderId,
+          environment: "sandbox",
+          merchantId: config.PAYHERE_MERCHANT_ID,
+          merchantOrderId: randomUUID(),
+          amountMinor: 600000,
+          status: "failed"
+        })
+      ).rejects.toMatchObject({ code: 11000 });
+      expect(await Payment.countDocuments({ orderId })).toBe(1);
+    }
+  );
+
+  it("should return null before payment initiation", async () => {
+    const orderId = await createOrder();
+    const response = await request(app)
+      .get(`/v1/orders/${orderId}/payments`)
+      .set("Authorization", `Bearer ${getFixtures().customerToken}`);
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ payment: null });
+  });
+
+  it("should permit only the owner and operational users to read order and payment details", async () => {
     const { orderId, merchantOrderId } = await createAttempt();
     for (const token of [
       getFixtures().customerToken,
@@ -274,10 +306,9 @@ describe("PayHere SDK API with real MongoDB", () => {
         .get(`/v1/orders/${orderId}/payments`)
         .set("Authorization", `Bearer ${token}`);
       expect(history.status).toBe(200);
-      expect(history.body.payments).toHaveLength(1);
-      expect(history.body.payments[0].merchantOrderId).toBe(merchantOrderId);
-      expect(history.body.payments[0]).not.toHaveProperty("hash");
-      expect(history.body.payments[0]).not.toHaveProperty("merchantSecret");
+      expect(history.body.payment).toMatchObject({ merchantOrderId });
+      expect(history.body.payment).not.toHaveProperty("hash");
+      expect(history.body.payment).not.toHaveProperty("merchantSecret");
     }
     for (const endpoint of [
       `/v1/orders/${orderId}`,
@@ -465,5 +496,211 @@ describe("PayHere SDK API with real MongoDB", () => {
       requiresReview: true
     });
     expect(await Payment.countDocuments({ orderId })).toBe(1);
+  });
+
+  function reconcile(orderId: string, token = getFixtures().staffToken) {
+    return request(app)
+      .post(`/v1/orders/${orderId}/payments/reconcile`)
+      .set("Authorization", `Bearer ${token}`);
+  }
+
+  async function withRetrieval<T>(
+    body: (
+      attempt: { orderId: string; merchantOrderId: string },
+      gateId: string
+    ) => Promise<T>
+  ): Promise<T> {
+    // Scope the database cooldown to this synthetic merchant. Never clear a shared collection.
+    const merchantId = `test-${randomUUID()}`;
+    const gateId = `payhere:sandbox:${merchantId}`;
+    jest.replaceProperty(config, "PAYHERE_MERCHANT_ID", merchantId);
+    jest.replaceProperty(config, "PAYHERE_APP_ID", randomUUID());
+    jest.replaceProperty(config, "PAYHERE_APP_SECRET", "test-app-secret");
+    try {
+      return await body(await createAttempt(), gateId);
+    } finally {
+      await PaymentReconciliationGate.deleteOne({ _id: gateId });
+    }
+  }
+
+  function retrievedRecord(
+    merchantOrderId: string,
+    overrides: Record<string, unknown> = {}
+  ) {
+    return {
+      payment_id: 987654321,
+      order_id: merchantOrderId,
+      amount: 6000,
+      currency: "LKR",
+      status: "RECEIVED",
+      ...overrides
+    };
+  }
+
+  function mockRetrieval(body: unknown) {
+    return jest.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      if (String(url).endsWith("/oauth/token"))
+        return Response.json({
+          access_token: "synthetic-token",
+          token_type: "bearer",
+          expires_in: 599
+        });
+      if (
+        String(url).startsWith(
+          "https://sandbox.payhere.lk/merchant/v1/payment/search?"
+        )
+      )
+        return Response.json(body);
+      throw new Error("Unexpected provider request");
+    });
+  }
+
+  it("should reject customer reconciliation and unconfigured retrieval before network access", async () => {
+    const { orderId } = await createAttempt();
+    const fetchMock = jest
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new Error("Unexpected provider request"));
+    expect((await reconcile(orderId, getFixtures().customerToken)).status).toBe(
+      403
+    );
+    expect((await reconcile(orderId)).body.code).toBe(
+      "PAYMENT_RETRIEVAL_UNAVAILABLE"
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("should recover a missed callback and save sanitized audit evidence atomically", async () => {
+    await withRetrieval(async ({ orderId, merchantOrderId }) => {
+      mockRetrieval({
+        status: 1,
+        data: [
+          retrievedRecord(merchantOrderId, {
+            customer: { email: "private@example.test" },
+            payment_method: { card_no: "masked" }
+          })
+        ]
+      });
+      jest.replaceProperty(config, "PAYHERE_ENABLED", false);
+      const response = await reconcile(orderId);
+      expect(response.status).toBe(200);
+      expect(response.body).toMatchObject({
+        outcome: "matched",
+        order: { paymentStatus: "paid", status: "pending" }
+      });
+      const payment = await Payment.findOne({ orderId });
+      expect(payment).toMatchObject({
+        status: "paid",
+        providerPaymentId: "987654321",
+        lastReconciliation: { outcome: "matched" }
+      });
+      const audit = await PaymentReconciliationRecord.findOne({ orderId });
+      expect(audit?.result.transactions).toHaveLength(1);
+      expect(JSON.stringify(audit)).not.toContain("private@example.test");
+      expect(JSON.stringify(audit)).not.toContain("card_no");
+      const customerHistory = await request(app)
+        .get(`/v1/orders/${orderId}/payments`)
+        .set("Authorization", `Bearer ${getFixtures().customerToken}`);
+      expect(customerHistory.body.payment).toMatchObject({
+        reconciliationOutcome: "matched"
+      });
+      expect(customerHistory.body.payment).not.toHaveProperty(
+        "lastReconciliation"
+      );
+      expect(customerHistory.body.payment).not.toHaveProperty(
+        "providerPaymentId"
+      );
+    });
+  });
+
+  it("should keep missing payment records unresolved and prevent replacement initiation", async () => {
+    await withRetrieval(async ({ orderId }) => {
+      mockRetrieval({ status: -1, msg: "No payments found", data: null });
+      expect((await reconcile(orderId)).body.outcome).toBe("no_records");
+      expect((await Order.findById(orderId))?.paymentStatus).toBe("pending");
+      expect((await initiate(orderId)).body.code).toBe(
+        "PAYMENT_ATTEMPT_EXISTS"
+      );
+    });
+  });
+
+  it("should retain conflicting transaction evidence across subsequent lookups", async () => {
+    await withRetrieval(async ({ orderId, merchantOrderId }, gateId) => {
+      mockRetrieval({
+        status: 1,
+        data: [
+          retrievedRecord(merchantOrderId),
+          retrievedRecord(merchantOrderId, { payment_id: 111111111 })
+        ]
+      });
+      expect((await reconcile(orderId)).body.outcome).toBe("review_required");
+      expect(await Payment.findOne({ orderId })).toMatchObject({
+        status: "pending",
+        requiresReview: true
+      });
+      // Simulate an expired cooldown on this test's reservation only.
+      await PaymentReconciliationGate.updateOne(
+        { _id: gateId },
+        { $set: { availableAt: new Date(0) } }
+      );
+      mockRetrieval({ status: -1, msg: "No payments found", data: null });
+      expect((await reconcile(orderId)).body.outcome).toBe("no_records");
+      const evidence = await PaymentReconciliationRecord.findOne({
+        orderId,
+        "result.outcome": "review_required"
+      });
+      expect(evidence?.result.transactions).toHaveLength(2);
+      expect((await Payment.findOne({ orderId }))?.requiresReview).toBe(true);
+      expect(
+        await PaymentReconciliationRecord.countDocuments({ orderId })
+      ).toBe(2);
+    });
+  });
+
+  it("should enforce a merchant-wide cooldown across concurrent reconciliation requests", async () => {
+    await withRetrieval(async ({ orderId, merchantOrderId }) => {
+      const fetchMock = mockRetrieval({
+        status: 1,
+        data: [retrievedRecord(merchantOrderId)]
+      });
+      const responses = await Promise.all([
+        reconcile(orderId),
+        reconcile(orderId)
+      ]);
+      expect(responses.map((response) => response.status).sort()).toEqual([
+        200, 429
+      ]);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(
+        await PaymentReconciliationRecord.countDocuments({ orderId })
+      ).toBe(1);
+    });
+  });
+
+  it("should not overwrite a callback received during retrieval", async () => {
+    await withRetrieval(async ({ orderId, merchantOrderId }) => {
+      jest.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+        if (String(url).endsWith("/oauth/token"))
+          return Response.json({
+            access_token: "token",
+            token_type: "bearer",
+            expires_in: 599
+          });
+        expect(
+          (await notify(makeNotification(merchantOrderId, "2"))).status
+        ).toBe(200);
+        return Response.json({
+          status: -1,
+          msg: "No payments found",
+          data: null
+        });
+      });
+      const response = await reconcile(orderId);
+      expect(response.status).toBe(409);
+      expect(response.body.code).toBe("PAYMENT_STATE_CHANGED");
+      expect((await Order.findById(orderId))?.paymentStatus).toBe("paid");
+      expect(
+        await PaymentReconciliationRecord.countDocuments({ orderId })
+      ).toBe(0);
+    });
   });
 });

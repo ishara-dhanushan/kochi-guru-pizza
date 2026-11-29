@@ -26,7 +26,9 @@ const {
   PAYHERE_SANDBOX,
   PAYHERE_MERCHANT_ID,
   PAYHERE_MERCHANT_SECRET,
-  PAYHERE_NOTIFY_URL
+  PAYHERE_NOTIFY_URL,
+  PAYHERE_APP_ID,
+  PAYHERE_APP_SECRET
 } = process.env;
 
 // Automated tests must use dedicated databases, never the application database.
@@ -173,6 +175,8 @@ const config: Config = {
     PAYHERE_MERCHANT_ID,
     PAYHERE_MERCHANT_SECRET,
     PAYHERE_NOTIFY_URL,
+    PAYHERE_APP_ID,
+    PAYHERE_APP_SECRET,
     NODE_ENV
   })
 };

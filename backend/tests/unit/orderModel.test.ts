@@ -1,4 +1,4 @@
-// tests/unit/Order.test.ts
+// tests/unit/orderModel.test.ts
 import { describe, expect, it } from "@jest/globals";
 import { Types } from "mongoose";
 import Order from "@models/Order";

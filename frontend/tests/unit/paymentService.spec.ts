@@ -40,12 +40,23 @@ describe("PaymentService HTTP request contract", () => {
     });
   });
 
-  it("should retrieve payment history without caching", async () => {
-    mocks.request.mockResolvedValue({ payments: [] });
-    await paymentService.getPayments("order/1");
+  it("should retrieve a single payment or null without caching", async () => {
+    mocks.request.mockResolvedValue({ payment: null });
+    await expect(paymentService.getPayment("order/1")).resolves.toEqual({
+      payment: null
+    });
     expect(mocks.request).toHaveBeenCalledWith("/orders/order%2F1/payments", {
       cache: "no-store"
     });
+  });
+
+  it("should reconcile through the authorized endpoint without transient retries", async () => {
+    mocks.request.mockResolvedValue({ outcome: "matched", order: {} });
+    await paymentService.reconcilePayment("order/1");
+    expect(mocks.request).toHaveBeenCalledWith(
+      "/orders/order%2F1/payments/reconcile",
+      { method: "POST", cache: "no-store", retryTransientErrors: false }
+    );
   });
 
   it("should retrieve the authoritative order without caching", async () => {

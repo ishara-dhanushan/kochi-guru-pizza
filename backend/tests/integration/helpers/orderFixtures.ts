@@ -10,6 +10,7 @@ import User from "@models/User";
 import MenuItem from "@models/MenuItem";
 import Order from "@models/Order";
 import Payment from "@models/Payment";
+import PaymentReconciliationRecord from "@models/PaymentReconciliationRecord";
 
 export interface OrderTestData {
   customerId: Types.ObjectId;
@@ -116,9 +117,11 @@ class OrderFixtureScope {
     const orders = await Order.find({
       userId: { $in: this.userIds }
     }).select("_id");
-    await Payment.deleteMany({
-      orderId: { $in: orders.map((order) => order._id) }
+    const orderIds = orders.map((order) => order._id);
+    await PaymentReconciliationRecord.deleteMany({
+      orderId: { $in: orderIds }
     });
+    await Payment.deleteMany({ orderId: { $in: orderIds } });
     await Order.deleteMany({
       userId: { $in: this.userIds }
     });

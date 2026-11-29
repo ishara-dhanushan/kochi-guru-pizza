@@ -25,14 +25,15 @@ export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
 };
 
 // The backend also prevents processing unpaid online orders and cancelling
-// payments that require a refund. Match those restrictions in the UI.
+// outstanding payments or payments that require a refund. Match those restrictions in the UI.
 export function getAllowedNextStatuses(
   order: Pick<OrderRecord, "status" | "paymentMethod" | "paymentStatus">
 ): OrderStatus[] {
   return ORDER_STATUS_TRANSITIONS[order.status].filter((status) => {
     if (
       status === "cancelled" &&
-      ["paid", "refund_pending", "chargeback"].includes(order.paymentStatus)
+      (["paid", "refund_pending", "chargeback"].includes(order.paymentStatus) ||
+        (order.paymentMethod === "online" && order.paymentStatus === "pending"))
     ) {
       return false;
     }

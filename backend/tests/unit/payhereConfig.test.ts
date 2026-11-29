@@ -18,7 +18,9 @@ describe("PayHere environment configuration", () => {
       PAYHERE_SANDBOX: true,
       PAYHERE_MERCHANT_ID: "",
       PAYHERE_MERCHANT_SECRET: "",
-      PAYHERE_NOTIFY_URL: ""
+      PAYHERE_NOTIFY_URL: "",
+      PAYHERE_APP_ID: "",
+      PAYHERE_APP_SECRET: ""
     });
   });
 
@@ -28,7 +30,9 @@ describe("PayHere environment configuration", () => {
       PAYHERE_SANDBOX: true,
       PAYHERE_MERCHANT_ID: "",
       PAYHERE_MERCHANT_SECRET: "",
-      PAYHERE_NOTIFY_URL: ""
+      PAYHERE_NOTIFY_URL: "",
+      PAYHERE_APP_ID: "",
+      PAYHERE_APP_SECRET: ""
     });
   });
 
@@ -49,8 +53,56 @@ describe("PayHere environment configuration", () => {
       PAYHERE_SANDBOX: true,
       PAYHERE_MERCHANT_ID: "1234567",
       PAYHERE_MERCHANT_SECRET: "test-merchant-secret",
-      PAYHERE_NOTIFY_URL: "https://example.test/v1/payments/payhere/notify"
+      PAYHERE_NOTIFY_URL: "https://example.test/v1/payments/payhere/notify",
+      PAYHERE_APP_ID: "",
+      PAYHERE_APP_SECRET: ""
     });
+  });
+
+  it("should allow retrieval credentials independently of new payment initiation", () => {
+    expect(
+      parsePayHereConfig({
+        PAYHERE_ENABLED: "false",
+        PAYHERE_MERCHANT_ID: "1234567",
+        PAYHERE_APP_ID: " app-id ",
+        PAYHERE_APP_SECRET: " app-secret "
+      })
+    ).toMatchObject({
+      PAYHERE_ENABLED: false,
+      PAYHERE_APP_ID: "app-id",
+      PAYHERE_APP_SECRET: "app-secret"
+    });
+  });
+
+  it.each(["PAYHERE_APP_ID", "PAYHERE_APP_SECRET"])(
+    "should reject incomplete retrieval credentials: %s",
+    (field) => {
+      expect(() =>
+        parsePayHereConfig({ ...enabledEnvironment, [field]: "configured" })
+      ).toThrow("must be configured together");
+    }
+  );
+
+  it("should require a merchant ID for retrieval", () => {
+    expect(() =>
+      parsePayHereConfig({
+        PAYHERE_APP_ID: "app",
+        PAYHERE_APP_SECRET: "secret"
+      })
+    ).toThrow("merchant ID");
+  });
+
+  it("should reject live retrieval in automated tests even when initiation is disabled", () => {
+    expect(() =>
+      parsePayHereConfig({
+        ...enabledEnvironment,
+        NODE_ENV: "test",
+        PAYHERE_ENABLED: "false",
+        PAYHERE_SANDBOX: "false",
+        PAYHERE_APP_ID: "app",
+        PAYHERE_APP_SECRET: "secret"
+      })
+    ).toThrow("Live PayHere payments");
   });
 
   it("should preserve the configured environment when initiation is disabled", () => {

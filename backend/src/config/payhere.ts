@@ -6,6 +6,8 @@ interface RawPayHereConfig {
   PAYHERE_MERCHANT_ID?: string;
   PAYHERE_MERCHANT_SECRET?: string;
   PAYHERE_NOTIFY_URL?: string;
+  PAYHERE_APP_ID?: string;
+  PAYHERE_APP_SECRET?: string;
   NODE_ENV?: string;
 }
 
@@ -15,6 +17,8 @@ export interface PayHereConfig {
   PAYHERE_MERCHANT_ID: string;
   PAYHERE_MERCHANT_SECRET: string;
   PAYHERE_NOTIFY_URL: string;
+  PAYHERE_APP_ID: string;
+  PAYHERE_APP_SECRET: string;
 }
 
 // Validate payment gateway values supplied by the centralized configuration.
@@ -25,6 +29,8 @@ export function parsePayHereConfig(input: RawPayHereConfig): PayHereConfig {
     PAYHERE_MERCHANT_ID,
     PAYHERE_MERCHANT_SECRET,
     PAYHERE_NOTIFY_URL,
+    PAYHERE_APP_ID,
+    PAYHERE_APP_SECRET,
     NODE_ENV
   } = input;
 
@@ -48,9 +54,27 @@ export function parsePayHereConfig(input: RawPayHereConfig): PayHereConfig {
   const merchantId = PAYHERE_MERCHANT_ID?.trim() || "";
   const merchantSecret = PAYHERE_MERCHANT_SECRET?.trim() || "";
   const notifyUrl = PAYHERE_NOTIFY_URL?.trim() || "";
+  const appId = PAYHERE_APP_ID?.trim() || "";
+  const appSecret = PAYHERE_APP_SECRET?.trim() || "";
 
-  // Automated tests must never initiate live payments.
-  if (enabled && !sandbox && (NODE_ENV === "test" || NODE_ENV === "e2e")) {
+  // Retrieval is optional and remains available when new payments are disabled.
+  if (Boolean(appId) !== Boolean(appSecret)) {
+    throw new Error(
+      "PAYHERE_APP_ID and PAYHERE_APP_SECRET must be configured together"
+    );
+  }
+  if (appId && (!merchantId || appId.includes(":"))) {
+    throw new Error(
+      "PayHere retrieval requires a merchant ID and valid App ID"
+    );
+  }
+
+  // Automated tests must never initiate live payments or retrieve live records.
+  if (
+    (enabled || appId) &&
+    !sandbox &&
+    (NODE_ENV === "test" || NODE_ENV === "e2e")
+  ) {
     throw new Error("Live PayHere payments are not allowed in automated tests");
   }
 
@@ -98,6 +122,8 @@ export function parsePayHereConfig(input: RawPayHereConfig): PayHereConfig {
     PAYHERE_SANDBOX: sandbox,
     PAYHERE_MERCHANT_ID: merchantId,
     PAYHERE_MERCHANT_SECRET: merchantSecret,
-    PAYHERE_NOTIFY_URL: notifyUrl
+    PAYHERE_NOTIFY_URL: notifyUrl,
+    PAYHERE_APP_ID: appId,
+    PAYHERE_APP_SECRET: appSecret
   };
 }

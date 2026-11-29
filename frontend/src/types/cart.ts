@@ -60,6 +60,11 @@ export interface CartContextType {
   setItemsSelected: (items: CartItem[], selected: boolean) => void;
 
   removePurchasedItems: (items: PurchasedCartItem[]) => void;
+  removePurchasedItemsForOrder: (
+    orderId: string,
+    items: PurchasedCartItem[],
+    canComplete: () => boolean
+  ) => Promise<"removed" | "already_processed" | "retained">;
 
   clearCart: () => void;
 }

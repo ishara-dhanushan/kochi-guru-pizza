@@ -1,4 +1,4 @@
-// src/app/checkout/components/OnlinePaymentContent.tsx
+// src/components/OnlinePaymentContent.tsx
 "use client";
 
 import { useState, type FormEvent } from "react";
@@ -14,6 +14,7 @@ interface OnlinePaymentContentProps {
   order: OrderRecord;
   onlinePaymentsAvailable: boolean;
   onVerified: (order: OrderRecord) => void;
+  preserveCart?: boolean;
 }
 
 const billingFields: {
@@ -57,7 +58,8 @@ const billingFields: {
 export default function OnlinePaymentContent({
   order: initialOrder,
   onlinePaymentsAvailable,
-  onVerified
+  onVerified,
+  preserveCart = false
 }: OnlinePaymentContentProps) {
   const { order, phase, message, checkStatus, startPayment } = useOnlinePayment(
     initialOrder,
@@ -255,8 +257,10 @@ export default function OnlinePaymentContent({
             </Link>
           </div>
           <p className="text-xs text-content-muted mt-4">
-            Do not create a separate order while payment is unresolved. Your
-            cart is retained until payment is verified.
+            Do not create a separate order while payment is unresolved.{" "}
+            {preserveCart
+              ? "Recovery from order history leaves your current cart unchanged."
+              : "Your cart is retained until payment is verified."}
           </p>
         </div>
       </div>

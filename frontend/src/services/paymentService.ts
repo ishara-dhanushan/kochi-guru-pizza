@@ -4,7 +4,8 @@ import type {
   InitiatePaymentPayload,
   InitiatePaymentResponse,
   PaymentAvailability,
-  PaymentRecord
+  PaymentRecord,
+  ReconciliationResponse
 } from "@typings/payment";
 
 export const getAvailability = (): Promise<PaymentAvailability> =>
@@ -27,12 +28,29 @@ export const initiatePayment = (
     }
   );
 
-export const getPayments = (
+export const getPayment = (
   orderId: string
-): Promise<{ payments: PaymentRecord[] }> =>
-  httpClient<{ payments: PaymentRecord[] }>(
+): Promise<{ payment: PaymentRecord | null }> =>
+  httpClient<{ payment: PaymentRecord | null }>(
     `/orders/${encodeURIComponent(orderId)}/payments`,
     { cache: "no-store" }
   );
 
-export const paymentService = { getAvailability, initiatePayment, getPayments };
+export const reconcilePayment = (
+  orderId: string
+): Promise<ReconciliationResponse> =>
+  httpClient<ReconciliationResponse>(
+    `/orders/${encodeURIComponent(orderId)}/payments/reconcile`,
+    {
+      method: "POST",
+      cache: "no-store",
+      retryTransientErrors: false
+    }
+  );
+
+export const paymentService = {
+  getAvailability,
+  initiatePayment,
+  getPayment,
+  reconcilePayment
+};

@@ -1,4 +1,4 @@
-// tests/unit/Payment.test.ts
+// tests/unit/paymentModel.test.ts
 import { describe, expect, it } from "@jest/globals";
 import { Types } from "mongoose";
 import Payment from "@models/Payment";
@@ -97,24 +97,16 @@ describe("Payment model schema and indexes", () => {
     );
   });
 
-  it("should define an index for retrieving payment history", () => {
-    expect(Payment.schema.indexes().map(([fields]) => fields)).toContainEqual({
-      orderId: 1,
-      createdAt: -1
-    });
-  });
+  it("should define an unconditional unique order index", () => {
+    const indexes = Payment.schema
+      .indexes()
+      .filter(([fields]) => "orderId" in fields);
 
-  it("should define a unique pending attempt index for each order", () => {
-    expect(Payment.schema.indexes()).toEqual(
-      expect.arrayContaining([
-        [
-          { orderId: 1 },
-          expect.objectContaining({
-            unique: true,
-            partialFilterExpression: { status: "pending" }
-          })
-        ]
-      ])
-    );
+    expect(indexes).toHaveLength(1);
+    expect(indexes[0]).toEqual([
+      { orderId: 1 },
+      expect.objectContaining({ unique: true })
+    ]);
+    expect(indexes[0][1]).not.toHaveProperty("partialFilterExpression");
   });
 });

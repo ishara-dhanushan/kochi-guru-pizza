@@ -1,5 +1,26 @@
 // src/types/payment.ts
-import type { PaymentStatus } from "@typings/order";
+import type { OrderRecord, PaymentStatus } from "@typings/order";
+
+export type ReconciliationOutcome =
+  "matched" | "no_records" | "pending" | "review_required";
+
+export interface RetrievedPayment {
+  providerPaymentId: string;
+  merchantOrderId: string;
+  amountMinor: number;
+  currency: string;
+  status:
+    | "RECEIVED"
+    | "REFUND REQUESTED"
+    | "REFUND PROCESSING"
+    | "REFUNDED"
+    | "CHARGEBACKED";
+}
+
+export interface ReconciliationResponse {
+  outcome: ReconciliationOutcome;
+  order: OrderRecord;
+}
 
 export interface PaymentAvailability {
   enabled: boolean;
@@ -28,6 +49,14 @@ export interface PaymentRecord {
   updatedAt: string;
   providerPaymentId?: string;
   conflictingProviderPaymentId?: string;
+  lastReconciledAt?: string;
+  reconciliationOutcome?: ReconciliationOutcome;
+  lastReconciliation?: {
+    checkedAt: string;
+    checkedBy: string;
+    outcome: ReconciliationOutcome;
+    transactions: RetrievedPayment[];
+  };
 }
 
 export interface PayHereCheckout {

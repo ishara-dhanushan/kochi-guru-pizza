@@ -13,6 +13,39 @@ export const PAYMENT_ENVIRONMENTS = ["sandbox", "live"] as const;
 
 export type PaymentEnvironment = (typeof PAYMENT_ENVIRONMENTS)[number];
 
+export const PAYHERE_RETRIEVED_STATUSES = [
+  "RECEIVED",
+  "REFUND REQUESTED",
+  "REFUND PROCESSING",
+  "REFUNDED",
+  "CHARGEBACKED"
+] as const;
+export type PayHereRetrievedStatus =
+  (typeof PAYHERE_RETRIEVED_STATUSES)[number];
+
+export const RECONCILIATION_OUTCOMES = [
+  "matched",
+  "no_records",
+  "pending",
+  "review_required"
+] as const;
+export type ReconciliationOutcome = (typeof RECONCILIATION_OUTCOMES)[number];
+
+export interface RetrievedPayment {
+  providerPaymentId: string;
+  merchantOrderId: string;
+  amountMinor: number;
+  currency: string;
+  status: PayHereRetrievedStatus;
+}
+
+export interface PaymentReconciliation {
+  checkedAt: Date;
+  checkedBy: Types.ObjectId;
+  outcome: ReconciliationOutcome;
+  transactions: RetrievedPayment[];
+}
+
 export interface IPayment extends Document {
   orderId: Types.ObjectId;
 
@@ -24,6 +57,7 @@ export interface IPayment extends Document {
   // Gateway payment IDs are reported but are not covered by the checksum.
   conflictingProviderPaymentId?: string;
   requiresReview: boolean;
+  lastReconciliation?: PaymentReconciliation;
 
   // Store monetary values as integer minor units.
   amountMinor: number;
@@ -35,6 +69,37 @@ export interface IPayment extends Document {
   createdAt: Date;
   updatedAt: Date;
 }
+
+// Only retain the financial evidence needed to reconcile a payment.
+const RetrievedPaymentSchema = new Schema<RetrievedPayment>(
+  {
+    providerPaymentId: { type: String, required: true, maxlength: 128 },
+    merchantOrderId: { type: String, required: true, maxlength: 128 },
+    amountMinor: {
+      type: Number,
+      required: true,
+      min: 0,
+      validate: Number.isSafeInteger
+    },
+    currency: { type: String, required: true, match: /^[A-Z]{3}$/ },
+    status: { type: String, enum: PAYHERE_RETRIEVED_STATUSES, required: true }
+  },
+  { _id: false }
+);
+
+export const PaymentReconciliationSchema = new Schema<PaymentReconciliation>(
+  {
+    checkedAt: { type: Date, required: true },
+    checkedBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    outcome: { type: String, enum: RECONCILIATION_OUTCOMES, required: true },
+    transactions: {
+      type: [RetrievedPaymentSchema],
+      required: true,
+      validate: (transactions: RetrievedPayment[]) => transactions.length <= 100
+    }
+  },
+  { _id: false }
+);
 
 const PaymentSchema = new Schema<IPayment>(
   {
@@ -82,6 +147,9 @@ const PaymentSchema = new Schema<IPayment>(
       default: false,
       required: true
     },
+    lastReconciliation: {
+      type: PaymentReconciliationSchema
+    },
     amountMinor: {
       type: Number,
       required: true,
@@ -124,24 +192,8 @@ PaymentSchema.index(
   }
 );
 
-// Retrieve payment attempts associated with an order.
-PaymentSchema.index({
-  orderId: 1,
-  createdAt: -1
-});
-
-// Prevent multiple pending payment attempts for the same order.
-PaymentSchema.index(
-  {
-    orderId: 1
-  },
-  {
-    unique: true,
-    partialFilterExpression: {
-      status: "pending"
-    }
-  }
-);
+// Enforce one payment per order, regardless of its status.
+PaymentSchema.index({ orderId: 1 }, { unique: true });
 
 const Payment = mongoose.model<IPayment>("Payment", PaymentSchema);
 

@@ -34,7 +34,7 @@ router.get("/:id", validateRequest(getOrderSchema), orderController.getOrder);
 router.get(
   "/:id/payments",
   validateRequest(getOrderSchema),
-  paymentController.listPayments
+  paymentController.getPayment
 );
 router.post(
   "/:id/payments",
@@ -44,6 +44,12 @@ router.post(
 
 // Operational order routes — administrators and staff only.
 router.get("/", authorize("admin", "staff"), orderController.listAllOrders);
+router.post(
+  "/:id/payments/reconcile",
+  authorize("admin", "staff"),
+  validateRequest(getOrderSchema),
+  paymentController.reconcilePayment
+);
 
 router.patch(
   "/:id/status",
