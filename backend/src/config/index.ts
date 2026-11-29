@@ -1,5 +1,6 @@
 // src/config/index.ts
 import dotenv from "dotenv";
+import { parsePayHereConfig, type PayHereConfig } from "@config/payhere";
 dotenv.config();
 
 const {
@@ -20,7 +21,12 @@ const {
   R2_ACCESS_KEY_ID,
   R2_SECRET_ACCESS_KEY,
   R2_PUBLIC_DOMAIN,
-  R2_BUCKET_NAME
+  R2_BUCKET_NAME,
+  PAYHERE_ENABLED,
+  PAYHERE_SANDBOX,
+  PAYHERE_MERCHANT_ID,
+  PAYHERE_MERCHANT_SECRET,
+  PAYHERE_NOTIFY_URL
 } = process.env;
 
 // Automated tests must use dedicated databases, never the application database.
@@ -123,7 +129,7 @@ if (isE2eEnvironment && activeMongoDbUri) {
   }
 }
 
-interface Config {
+interface Config extends PayHereConfig {
   PORT: number;
   MONGO_DB_URI: string;
   FRONTEND_URL: string;
@@ -160,7 +166,15 @@ const config: Config = {
   R2_ACCESS_KEY_ID: R2_ACCESS_KEY_ID as string,
   R2_SECRET_ACCESS_KEY: R2_SECRET_ACCESS_KEY as string,
   R2_PUBLIC_DOMAIN: R2_PUBLIC_DOMAIN as string,
-  R2_BUCKET_NAME: R2_BUCKET_NAME as string
+  R2_BUCKET_NAME: R2_BUCKET_NAME as string,
+  ...parsePayHereConfig({
+    PAYHERE_ENABLED,
+    PAYHERE_SANDBOX,
+    PAYHERE_MERCHANT_ID,
+    PAYHERE_MERCHANT_SECRET,
+    PAYHERE_NOTIFY_URL,
+    NODE_ENV
+  })
 };
 
 export default config;
