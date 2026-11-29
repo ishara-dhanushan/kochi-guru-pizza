@@ -7,6 +7,7 @@ import { AuthProvider } from "@contexts/AuthContext";
 import { ThemeProvider } from "@contexts/ThemeContext";
 import { CartProvider } from "@contexts/CartContext";
 import FloatingThemeToggle from "@components/FloatingThemeToggle";
+import ScrollRestoration from "@components/ScrollRestoration";
 
 export const AppProviders: React.FC<{ children: React.ReactNode }> = ({
   children
@@ -15,6 +16,7 @@ export const AppProviders: React.FC<{ children: React.ReactNode }> = ({
     <ThemeProvider>
       <AuthProvider>
         <CartProvider>{children}</CartProvider>
+        <ScrollRestoration />
         <FloatingThemeToggle />
         <Toaster
           position="top-right"

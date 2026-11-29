@@ -32,11 +32,11 @@ export default async function MenuPage() {
   );
 
   return (
-    <>
+    <div data-scroll-restoration-page="/menu">
       <Header />
       <MenuHeroBanner />
       <MenuContent grouped={grouped} />
       <Footer />
-    </>
+    </div>
   );
 }

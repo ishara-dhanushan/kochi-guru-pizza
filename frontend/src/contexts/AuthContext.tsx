@@ -14,6 +14,7 @@ import toast from "react-hot-toast";
 import { authService } from "@services/authService";
 import { getAccessToken } from "@lib/httpClient";
 import { beginExplicitLogout, clearAuthReturnTo } from "@lib/authRedirect";
+import { clearPrivateRestoration } from "@lib/scrollRestoration";
 import { User } from "@typings/user";
 import { AuthContextType } from "@typings/auth";
 
@@ -104,6 +105,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       console.error("Logout error:", error);
       toast.success("You have been signed out.");
     } finally {
+      clearPrivateRestoration(null);
       setUser(null);
       router.replace("/");
     }

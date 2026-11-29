@@ -335,3 +335,8 @@ body {
     scrollbar-color: var(--scrollbar) transparent;
   }
 }
+
+/* Suppress the intermediate public menu paint without changing its layout. */
+html[data-menu-scroll-restoring] [data-scroll-restoration-page="/menu"] {
+  visibility: hidden;
+}
