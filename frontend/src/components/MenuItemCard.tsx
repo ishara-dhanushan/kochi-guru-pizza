@@ -7,6 +7,7 @@ import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { MenuItem, IPriceVariant } from "@typings/menu";
 import MenuCategoryIcon from "@components/MenuCategoryIcon";
+import { captureListNavigation } from "@lib/scrollRestoration";
 
 export default function MenuItemCard({ item }: { item: MenuItem }) {
   const hasVariants = item.variants && item.variants.length > 0;
@@ -38,6 +39,7 @@ export default function MenuItemCard({ item }: { item: MenuItem }) {
       {/* Image */}
       <Link
         href={`/menu/${item._id}`}
+        onNavigate={() => captureListNavigation(`/menu/${item._id}`)}
         aria-label={item.name}
         className="block relative h-52 bg-surface-placeholder overflow-hidden shrink-0"
       >
@@ -64,7 +66,10 @@ export default function MenuItemCard({ item }: { item: MenuItem }) {
       <div className="p-4 flex flex-col flex-1 gap-3">
         {/* Name + description */}
         <div className="flex-1">
-          <Link href={`/menu/${item._id}`}>
+          <Link
+            href={`/menu/${item._id}`}
+            onNavigate={() => captureListNavigation(`/menu/${item._id}`)}
+          >
             <h3 className="font-heading font-bold text-content-main text-base leading-snug hover:text-brand transition-colors">
               {item.name}
             </h3>
@@ -112,6 +117,7 @@ export default function MenuItemCard({ item }: { item: MenuItem }) {
           )}
           <Link
             href={`/menu/${item._id}`}
+            onNavigate={() => captureListNavigation(`/menu/${item._id}`)}
             className="flex items-center gap-0.5 text-xs font-semibold text-content-muted hover:text-brand transition-colors"
           >
             View details <ChevronRight size={13} />

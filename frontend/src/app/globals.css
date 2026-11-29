@@ -318,3 +318,8 @@ body {
   color: var(--foreground);
   font-family: var(--font-poppins), Arial, Helvetica, sans-serif;
 }
+
+/* Suppress the intermediate public menu paint without changing its layout. */
+html[data-menu-scroll-restoring] [data-scroll-restoration-page="/menu"] {
+  visibility: hidden;
+}

@@ -1,7 +1,7 @@
 // src/app/menu/components/MenuContent.tsx
 "use client";
 
-import React, { useState } from "react";
+import React from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   MenuItem,
@@ -14,6 +14,8 @@ import ScrollAnimatedList from "@components/ScrollAnimatedList";
 import ScrollAnimatedItem from "@components/ScrollAnimatedItem";
 import MenuCategoryIcon from "@components/MenuCategoryIcon";
 import MenuItemCard from "@components/MenuItemCard";
+import { useListRestoration } from "@/hooks/useListRestoration";
+import { normalizeChoice } from "@lib/scrollRestoration";
 
 interface MenuContentProps {
   grouped: Partial<Record<MenuCategory, MenuItem[]>>;
@@ -21,10 +23,25 @@ interface MenuContentProps {
 
 export default function MenuContent({ grouped }: MenuContentProps) {
   const availableCategories = CATEGORIES.filter((cat) => grouped[cat]?.length);
-  const [activeCategory, setActiveCategory] = useState<MenuCategory | "all">(
-    "all"
-  );
-  const [searchQuery, setSearchQuery] = useState("");
+  const { filters, setFilter } = useListRestoration<{
+    category: MenuCategory | "all";
+    search: string;
+  }>({
+    path: "/menu",
+    defaults: { category: "all", search: "" },
+    normalize: (saved) => ({
+      category: normalizeChoice<MenuCategory | "all">(
+        saved.category,
+        ["all", ...availableCategories],
+        "all"
+      ),
+      search: saved.search ?? ""
+    })
+  });
+  const { category: activeCategory, search: searchQuery } = filters;
+  const setActiveCategory = (category: MenuCategory | "all") =>
+    setFilter("category", category);
+  const setSearchQuery = (query: string) => setFilter("search", query);
 
   const visibleCategories =
     activeCategory === "all"
@@ -60,7 +77,11 @@ export default function MenuContent({ grouped }: MenuContentProps) {
 
   if (availableCategories.length === 0) {
     return (
-      <section className="py-32 bg-surface">
+      <section
+        data-scroll-restoration-list="/menu"
+        data-scroll-restoration="ready"
+        className="py-32 bg-surface"
+      >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
           <div className="w-20 h-20 rounded-2xl bg-brand-wash dark:bg-brand-wash/25 flex items-center justify-center mx-auto mb-6">
             <UtensilsCrossed className="w-9 h-9 text-brand-muted" />
@@ -77,7 +98,11 @@ export default function MenuContent({ grouped }: MenuContentProps) {
   }
 
   return (
-    <section className="py-10 md:py-14 bg-surface transition-colors min-h-screen">
+    <section
+      data-scroll-restoration-list="/menu"
+      data-scroll-restoration="ready"
+      className="py-10 md:py-14 bg-surface transition-colors min-h-screen"
+    >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Search bar */}
         <div className="relative max-w-md mx-auto mb-8">
