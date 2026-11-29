@@ -14,6 +14,7 @@ import {
 import type { MenuCategory } from "@typings/menu";
 import PastaIcon from "@components/icons/PastaIcon";
 import BurgerIcon from "@components/icons/BurgerIcon";
+import RamenIcon from "@components/icons/RamenIcon";
 
 // Common properties accepted by Lucide and custom icons.
 type IconProps = Pick<LucideProps, "size" | "className" | "aria-hidden">;
@@ -22,6 +23,7 @@ type IconProps = Pick<LucideProps, "size" | "className" | "aria-hidden">;
 const CATEGORY_ICONS: Record<MenuCategory, ComponentType<IconProps>> = {
   pizza: Pizza,
   pasta: PastaIcon,
+  ramen: RamenIcon,
   bun: BurgerIcon,
   sandwich: Sandwich,
   snack: Popcorn,
