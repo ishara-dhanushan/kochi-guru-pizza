@@ -30,6 +30,10 @@ function handlePaymentError(res: Response, error: unknown): void {
   });
 }
 
+export const getPaymentAvailability = (_req: Request, res: Response): void => {
+  res.json(paymentService.getPaymentAvailability());
+};
+
 export const listPayments = async (
   req: Request,
   res: Response

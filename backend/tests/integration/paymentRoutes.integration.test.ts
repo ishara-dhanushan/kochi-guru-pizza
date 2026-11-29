@@ -75,6 +75,17 @@ function makeNotification(
 describe("PayHere SDK API with real MongoDB", () => {
   const getFixtures = useOrderFixtures();
 
+  it.each([true, false])(
+    "should expose payment availability %s without credentials",
+    async (enabled) => {
+      jest.replaceProperty(config, "PAYHERE_ENABLED", enabled);
+      const response = await request(app).get("/v1/payments/availability");
+      expect(response.status).toBe(200);
+      expect(response.headers["cache-control"]).toBe("no-store");
+      expect(response.body).toEqual({ enabled });
+    }
+  );
+
   async function createOrder(paymentMethod = "online") {
     const response = await request(app)
       .post("/v1/orders")

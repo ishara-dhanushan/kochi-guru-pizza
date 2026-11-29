@@ -80,12 +80,16 @@ export const clearTokens = (): void => {
   }
 };
 
+export interface httpClientProps extends RequestInit {
+  retryTransientErrors?: boolean;
+}
+
 /**
  * Base HTTP client with automatic token refresh
  */
 export const httpClient = async <T>(
   endpoint: string,
-  options: RequestInit = {}
+  { retryTransientErrors = true, ...options }: httpClientProps = {}
 ): Promise<T> => {
   const url = `${API_URL}${endpoint}`;
   const MAX_ATTEMPTS = 4;
@@ -306,8 +310,9 @@ export const httpClient = async <T>(
       const isClientError =
         error instanceof ApiError && error.status >= 400 && error.status < 500;
 
-      // Don't retry if it's an auth error or client error
-      if (isAuthError || isClientError) {
+      // Don't retry if it's an auth error or client error.
+      // Payment initiation must not automatically replay an uncertain request.
+      if (!retryTransientErrors || isAuthError || isClientError) {
         throw error;
       }
 

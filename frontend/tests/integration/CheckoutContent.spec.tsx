@@ -1,8 +1,10 @@
 // tests/integration/CheckoutContent.spec.tsx
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useEffect, type ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { OrderRecord } from "@typings/order";
+import type { InitiatePaymentResponse, PayHereSdk } from "@typings/payment";
 
 import CheckoutContent from "@app/checkout/components/CheckoutContent";
 import { CartProvider } from "@contexts/CartContext";
@@ -39,6 +41,15 @@ vi.mock("next/link", () => ({
   default: ({ href, children }: { href: string; children: ReactNode }) => (
     <a href={href}>{children}</a>
   )
+}));
+// No external script or payment gateway network calls during component tests.
+vi.mock("next/script", () => ({
+  default: function MockPayHereScript({ onReady }: { onReady: () => void }) {
+    useEffect(() => {
+      onReady();
+    }, [onReady]);
+    return null;
+  }
 }));
 vi.mock("@lib/authRedirect", () => ({
   saveAuthReturnTo: mocks.saveReturnTo
@@ -81,6 +92,10 @@ async function submitOrder() {
 
   await userEvent.setup().click(submit);
 }
+
+afterEach(() => {
+  delete window.payhere;
+});
 
 beforeEach(() => {
   mocks.replace.mockReset();
@@ -239,5 +254,195 @@ describe("CheckoutContent order submission and recovery", () => {
     ).toBeVisible();
     expect(orderCalls()).toHaveLength(0);
     expect(window.sessionStorage.getItem(ATTEMPT_KEY)).not.toBeNull();
+  });
+
+  function setupOnlinePayment(initial: Partial<OrderRecord> = {}) {
+    let order = makeOrder({ paymentMethod: "online", ...initial });
+    const startPayment = vi.fn<PayHereSdk["startPayment"]>();
+    window.payhere = { startPayment };
+    const paymentPath = `/orders/${order._id}/payments`;
+    const checkout: InitiatePaymentResponse = {
+      payment: {
+        _id: "eeeeeeeeeeeeeeeeeeeeeeee",
+        orderId: order._id,
+        provider: "payhere",
+        environment: "sandbox",
+        merchantOrderId: "test-payment-reference",
+        amountMinor: 290050,
+        currency: "LKR",
+        status: "pending",
+        requiresReview: false,
+        createdAt: order.createdAt,
+        updatedAt: order.updatedAt
+      },
+      checkout: {
+        sandbox: true,
+        merchant_id: "1234567",
+        notify_url: "https://example.test/notify",
+        order_id: "test-payment-reference",
+        items: "Order",
+        amount: "2900.50",
+        currency: "LKR",
+        hash: "TEST_CHECKSUM",
+        first_name: "Test",
+        last_name: "Customer",
+        email: customer.email,
+        phone: "0771234567",
+        address: "123 Main Street",
+        city: "Colombo",
+        country: "Sri Lanka"
+      }
+    };
+    const initiate = vi.fn(async () => {
+      order = { ...order, paymentStatus: "pending" };
+      return checkout;
+    });
+    mocks.request.mockImplementation((endpoint: string) => {
+      if (endpoint === "/menu")
+        return Promise.resolve({ items: mocks.menuItems });
+      if (endpoint === "/payments/availability")
+        return Promise.resolve({ enabled: true });
+      if (endpoint === "/orders")
+        return Promise.resolve({ order, replayed: false });
+      if (endpoint === paymentPath) return initiate();
+      if (endpoint === `/orders/${order._id}`)
+        return Promise.resolve({ order });
+      return Promise.reject(new Error(`Unexpected API request: ${endpoint}`));
+    });
+    return {
+      startPayment,
+      initiate,
+      checkout,
+      setStatus: (paymentStatus: OrderRecord["paymentStatus"]) => {
+        order = { ...order, paymentStatus };
+      }
+    };
+  }
+
+  async function continueToOnlinePayment() {
+    const ui = userEvent.setup();
+    await ui.click(await screen.findByRole("radio", { name: /Pay Online/ }));
+    await ui.click(screen.getByRole("button", { name: "Continue to Payment" }));
+    await screen.findByRole("heading", { name: "Online Payment" });
+    return ui;
+  }
+
+  async function enterBillingAndPay() {
+    const ui = userEvent.setup();
+    await ui.type(screen.getByLabelText("First Name"), "Test");
+    await ui.type(screen.getByLabelText("Last Name"), "Customer");
+    await ui.type(screen.getByLabelText("Billing Address"), "123 Main Street");
+    await ui.type(screen.getByLabelText("City"), "Colombo");
+    const pay = screen.getByRole("button", { name: /^Pay / });
+    await waitFor(() => expect(pay).toBeEnabled());
+    await ui.click(pay);
+  }
+
+  it("should hide online payment when availability cannot be confirmed", async () => {
+    renderCheckout();
+    await screen.findByRole("button", { name: "Place Order" });
+    expect(
+      screen.queryByRole("radio", { name: /Pay Online/ })
+    ).not.toBeInTheDocument();
+  });
+
+  it("should wait for verified payment before clearing the cart", async () => {
+    const payment = setupOnlinePayment();
+    renderCheckout();
+    const ui = await continueToOnlinePayment();
+    expect(storedCart()).toHaveLength(2);
+    expect(window.sessionStorage.getItem(ATTEMPT_KEY)).not.toBeNull();
+    await enterBillingAndPay();
+    await waitFor(() => expect(payment.startPayment).toHaveBeenCalledTimes(1));
+    expect(payment.startPayment).toHaveBeenCalledWith({
+      ...payment.checkout.checkout,
+      return_url: undefined,
+      cancel_url: undefined
+    });
+    expect(
+      JSON.parse(String((orderCalls()[0][1] as RequestInit).body)).paymentMethod
+    ).toBe("online");
+    expect(payment.initiate).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      window.payhere?.onCompleted?.("test-payment-reference");
+    });
+    await screen.findByText(/Payment has not been confirmed/);
+    expect(storedCart()).toHaveLength(2);
+    expect(
+      screen.queryByRole("heading", { name: "Order Placed Successfully" })
+    ).not.toBeInTheDocument();
+    payment.setStatus("paid");
+    await ui.click(
+      screen.getByRole("button", { name: "Check Payment Status" })
+    );
+    await screen.findByRole("heading", { name: "Order Placed Successfully" });
+    expect(storedCart()).toMatchObject([
+      { menuItemId: pasta._id, selected: false }
+    ]);
+    expect(window.sessionStorage.getItem(ATTEMPT_KEY)).toBeNull();
+  });
+
+  it("should retain the order and cart after SDK dismissal", async () => {
+    const payment = setupOnlinePayment();
+    renderCheckout();
+    await continueToOnlinePayment();
+    await enterBillingAndPay();
+    await waitFor(() => expect(payment.startPayment).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      window.payhere?.onDismissed?.();
+    });
+    await screen.findByText(/Payment has not been confirmed/);
+    expect(storedCart()).toHaveLength(2);
+    expect(window.sessionStorage.getItem(ATTEMPT_KEY)).not.toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /^Pay / })
+    ).not.toBeInTheDocument();
+    expect(payment.initiate).toHaveBeenCalledTimes(1);
+  });
+
+  it("should preserve an uncertain initiation and not automatically retry", async () => {
+    const payment = setupOnlinePayment();
+    payment.initiate.mockRejectedValueOnce(new Error("Network error"));
+    renderCheckout();
+    await continueToOnlinePayment();
+    await enterBillingAndPay();
+    await screen.findByText(/payment request could not be confirmed/);
+    expect(payment.startPayment).not.toHaveBeenCalled();
+    expect(payment.initiate).toHaveBeenCalledTimes(1);
+    expect(storedCart()).toHaveLength(2);
+    expect(window.sessionStorage.getItem(ATTEMPT_KEY)).not.toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /^Pay / })
+    ).not.toBeInTheDocument();
+  });
+
+  it("should recover a pending online order without issuing another signed payload", async () => {
+    const payment = setupOnlinePayment({ paymentStatus: "pending" });
+    window.sessionStorage.setItem(
+      ATTEMPT_KEY,
+      JSON.stringify({
+        userId: customer._id,
+        payload: {
+          items: [{ menuItemId: pizza._id, selectedSize: "medium", qty: 2 }],
+          deliveryType: "pickup",
+          phone: "0771234567",
+          paymentMethod: "online",
+          idempotencyKey: TEST_KEY
+        }
+      })
+    );
+    renderCheckout();
+    await userEvent
+      .setup()
+      .click(
+        await screen.findByRole("button", { name: /Retry Same Order Request/ })
+      );
+    await screen.findByRole("heading", { name: "Online Payment" });
+    expect(payment.startPayment).not.toHaveBeenCalled();
+    expect(payment.initiate).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("button", { name: /^Pay / })
+    ).not.toBeInTheDocument();
+    expect(storedCart()).toHaveLength(2);
   });
 });

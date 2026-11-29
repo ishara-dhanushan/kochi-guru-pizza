@@ -57,6 +57,11 @@ function toPaymentResponse(payment: IPayment) {
   };
 }
 
+// The backend configuration remains the authority for new payment initiation.
+export function getPaymentAvailability() {
+  return { enabled: config.PAYHERE_ENABLED === true };
+}
+
 export async function listPayments(orderId: string, user: IUser) {
   await getOrderForUser(orderId, user);
   const payments = await Payment.find({ orderId }).sort({

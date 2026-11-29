@@ -6,6 +6,7 @@ import type {
   ListAllOrdersResponse,
   ListMyOrdersResponse,
   MyOrdersQuery,
+  OrderRecord,
   OrderStatus,
   UpdateOrderStatusResponse
 } from "@typings/order";
@@ -74,9 +75,16 @@ export const updateOrderStatus = (
   );
 };
 
+export const getOrder = (orderId: string): Promise<{ order: OrderRecord }> =>
+  httpClient<{ order: OrderRecord }>(`/orders/${encodeURIComponent(orderId)}`, {
+    cache: "no-store",
+    retryTransientErrors: false
+  });
+
 export const orderService = {
   createOrder,
   getMyOrders,
   getAllOrders,
-  updateOrderStatus
+  updateOrderStatus,
+  getOrder
 };

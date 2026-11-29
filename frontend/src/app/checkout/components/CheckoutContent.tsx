@@ -25,11 +25,15 @@ import {
   resolveCartItems
 } from "@lib/cartPricing";
 import { orderService } from "@services/orderService";
+import { usePaymentAvailability } from "@/hooks/usePaymentAvailability";
+import OnlinePaymentContent from "./OnlinePaymentContent";
 
 import type {
   CreateOrderPayload,
   CreateOrderResponse,
-  DeliveryType
+  DeliveryType,
+  OrderRecord,
+  PaymentMethod
 } from "@typings/order";
 
 const CHECKOUT_ATTEMPT_KEY = "kochi-checkout-attempt-v1";
@@ -81,7 +85,8 @@ function readPendingAttempt(): PendingAttempt | null {
       typeof payload.phone !== "string" ||
       !isValidPhone(payload.phone) ||
       payload.deliveryType !== "pickup" ||
-      payload.paymentMethod !== "cash" ||
+      (payload.paymentMethod !== "cash" &&
+        payload.paymentMethod !== "online") ||
       payload.address !== undefined ||
       !payload.items.every(
         (item) =>
@@ -104,14 +109,16 @@ function readPendingAttempt(): PendingAttempt | null {
   }
 }
 
-function savePendingAttempt(attempt: PendingAttempt): void {
+function savePendingAttempt(attempt: PendingAttempt): boolean {
   try {
     window.sessionStorage.setItem(
       CHECKOUT_ATTEMPT_KEY,
       JSON.stringify(attempt)
     );
+    return true;
   } catch {
-    // The mounted checkout can still retry using React state.
+    // The mounted cash checkout can still retry using React state.
+    return false;
   }
 }
 
@@ -129,6 +136,14 @@ export default function CheckoutContent() {
   const { user, loading: authLoading } = useAuth();
   const { items, isHydrated, removePurchasedItems } = useCart();
   const { menuState, refreshMenu } = useCartMenu();
+  const onlinePaymentsAvailable = usePaymentAvailability(
+    !!user && !authLoading
+  );
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
+  const [onlineOrder, setOnlineOrder] = useState<CreateOrderResponse | null>(
+    null
+  );
+  const completedOrderRef = useRef<string | null>(null);
 
   const [editedPhone, setEditedPhone] = useState<string | null>(null);
   const phone = editedPhone ?? user?.phone ?? "";
@@ -149,10 +164,21 @@ export default function CheckoutContent() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const submittingRef = useRef(false);
+  const activeUserRef = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    activeUserRef.current = user?._id;
+    return () => {
+      activeUserRef.current = undefined;
+    };
+  }, [user?._id]);
 
   // Preserve the current internal URL before authentication.
   useEffect(() => {
-    if (authLoading || confirmation) {
+    if (
+      authLoading ||
+      (confirmation && confirmation.order.userId === user?._id)
+    ) {
       return;
     }
 
@@ -194,6 +220,37 @@ export default function CheckoutContent() {
     subtotal !== undefined &&
     withinOrderLimits;
 
+  const completeOrder = (response: CreateOrderResponse) => {
+    const { order } = response;
+    if (
+      !user ||
+      order.userId !== user._id ||
+      activeUserRef.current !== user._id ||
+      completedOrderRef.current === order._id
+    ) {
+      return;
+    }
+    if (
+      order.paymentMethod === "online" &&
+      (order.paymentStatus !== "paid" || order.status === "cancelled")
+    ) {
+      return;
+    }
+    completedOrderRef.current = order._id;
+    setConfirmation(response);
+    clearPendingAttempt();
+    setPendingAttempt(null);
+
+    // Remove only quantities included in the confirmed order.
+    removePurchasedItems(
+      order.items.map((item) => ({
+        menuItemId: item.menuItemId,
+        selectedSize: item.selectedSize,
+        quantity: item.qty
+      }))
+    );
+  };
+
   const submitAttempt = async (attempt: PendingAttempt) => {
     if (
       submittingRef.current ||
@@ -210,19 +267,22 @@ export default function CheckoutContent() {
 
     try {
       const response = await orderService.createOrder(attempt.payload);
+      if (activeUserRef.current !== attempt.userId) return;
 
-      setConfirmation(response);
-      clearPendingAttempt();
-      setPendingAttempt(null);
-
-      // Remove only quantities included in the confirmed order.
-      removePurchasedItems(
-        attempt.payload.items.map((item) => ({
-          menuItemId: item.menuItemId,
-          selectedSize: item.selectedSize,
-          quantity: item.qty
-        }))
-      );
+      if (attempt.payload.paymentMethod === "online") {
+        // Creating an order is not evidence of payment. Keep the stored request
+        // so a reload can recover the same order through its idempotency key.
+        if (
+          response.order.paymentStatus === "paid" &&
+          response.order.status !== "cancelled"
+        ) {
+          completeOrder(response);
+        } else {
+          setOnlineOrder(response);
+        }
+      } else {
+        completeOrder(response);
+      }
     } catch (error) {
       const authenticationFailed =
         (error instanceof ApiError && error.status === 401) ||
@@ -240,6 +300,17 @@ export default function CheckoutContent() {
         setErrorMessage(
           "This order request conflicts with an existing request. " +
             "Do not create another order until the previous order has been checked."
+        );
+      } else if (
+        error instanceof ApiError &&
+        error.code === "ONLINE_PAYMENT_UNAVAILABLE" &&
+        attempt.payload.paymentMethod === "online"
+      ) {
+        clearPendingAttempt();
+        setPendingAttempt(null);
+        setPaymentMethod("cash");
+        setErrorMessage(
+          "Online payments are unavailable. Choose cash at pickup or try again later."
         );
       } else if (
         error instanceof ApiError &&
@@ -293,6 +364,11 @@ export default function CheckoutContent() {
     const normalizedPhone = phone.trim();
     const normalizedAddress = address.trim();
 
+    if (paymentMethod === "online" && !onlinePaymentsAvailable) {
+      setErrorMessage("Online payments are not available right now.");
+      return;
+    }
+
     if (!isValidPhone(normalizedPhone)) {
       setErrorMessage("Enter a valid contact phone number.");
       return;
@@ -321,7 +397,7 @@ export default function CheckoutContent() {
       deliveryType,
       phone: normalizedPhone,
       ...(deliveryType === "delivery" ? { address: normalizedAddress } : {}),
-      paymentMethod: "cash",
+      paymentMethod,
       idempotencyKey: window.crypto.randomUUID()
     };
 
@@ -330,13 +406,18 @@ export default function CheckoutContent() {
       payload
     };
 
-    savePendingAttempt(attempt);
+    if (!savePendingAttempt(attempt) && paymentMethod === "online") {
+      setErrorMessage(
+        "Enable browser session storage before paying online so your order can be recovered."
+      );
+      return;
+    }
     setPendingAttempt(attempt);
 
     void submitAttempt(attempt);
   };
 
-  if (confirmation) {
+  if (confirmation && user && confirmation.order.userId === user._id) {
     const { order, replayed } = confirmation;
 
     return (
@@ -526,6 +607,19 @@ export default function CheckoutContent() {
           </div>
         </div>
       </section>
+    );
+  }
+
+  if (onlineOrder && pendingAttempt && onlineOrder.order.userId === user._id) {
+    return (
+      <OnlinePaymentContent
+        key={onlineOrder.order._id}
+        order={onlineOrder.order}
+        onlinePaymentsAvailable={onlinePaymentsAvailable}
+        onVerified={(order: OrderRecord) =>
+          completeOrder({ order, replayed: onlineOrder.replayed })
+        }
+      />
     );
   }
 
@@ -804,15 +898,46 @@ export default function CheckoutContent() {
                 Payment Method
               </h2>
 
-              <div className="p-4 border border-divider-control rounded-xl">
-                <p className="font-semibold text-content-main">
-                  Cash at Pickup
-                </p>
-
-                <p className="text-sm text-content-muted mt-1">
-                  Pay when collecting your order.
-                </p>
-              </div>
+              <fieldset className="space-y-3" aria-label="Payment method">
+                <label className="flex items-start gap-3 p-4 border border-divider-control rounded-xl cursor-pointer">
+                  <input
+                    type="radio"
+                    name="paymentMethod"
+                    value="cash"
+                    checked={paymentMethod === "cash"}
+                    onChange={() => setPaymentMethod("cash")}
+                    className="accent-brand mt-1"
+                  />
+                  <span>
+                    <span className="block font-semibold text-content-main">
+                      Cash at Pickup
+                    </span>
+                    <span className="block text-sm text-content-muted mt-1">
+                      Pay when collecting your order.
+                    </span>
+                  </span>
+                </label>
+                {onlinePaymentsAvailable && (
+                  <label className="flex items-start gap-3 p-4 border border-divider-control rounded-xl cursor-pointer">
+                    <input
+                      type="radio"
+                      name="paymentMethod"
+                      value="online"
+                      checked={paymentMethod === "online"}
+                      onChange={() => setPaymentMethod("online")}
+                      className="accent-brand mt-1"
+                    />
+                    <span>
+                      <span className="block font-semibold text-content-main">
+                        Pay Online
+                      </span>
+                      <span className="block text-sm text-content-muted mt-1">
+                        Review your final total and pay securely with PayHere.
+                      </span>
+                    </span>
+                  </label>
+                )}
+              </fieldset>
             </div>
           </div>
 
@@ -929,6 +1054,8 @@ export default function CheckoutContent() {
                   <Loader2 size={18} className="animate-spin" />
                   Processing Order...
                 </>
+              ) : paymentMethod === "online" ? (
+                "Continue to Payment"
               ) : (
                 "Place Order"
               )}
