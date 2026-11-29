@@ -49,7 +49,10 @@ export default function EditMenuItemPage() {
 
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center py-24 gap-3">
+      <div
+        data-scroll-restoration="loading"
+        className="flex flex-col items-center justify-center py-24 gap-3"
+      >
         <Loader2 size={32} className="animate-spin text-brand" />
         <p className="text-sm text-content-muted">Loading item...</p>
       </div>

@@ -21,20 +21,57 @@ import {
 } from "@typings/menu";
 import MenuItemCard from "../components/MenuItemCard";
 import DeleteConfirmModal from "../components/DeleteConfirmModal";
+import { useAuth } from "@contexts/AuthContext";
+import { useListRestoration } from "@/hooks/useListRestoration";
+import { captureListNavigation, normalizeChoice } from "@lib/scrollRestoration";
+
+type AvailabilityFilter = "all" | "available" | "unavailable";
 
 export default function MenuManagementPage() {
   const router = useRouter();
+  const { user } = useAuth();
   const [items, setItems] = useState<MenuItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [search, setSearch] = useState("");
-  const [filterCategory, setFilterCategory] = useState<MenuCategory | "all">(
-    "all"
-  );
-  const [filterAvailability, setFilterAvailability] = useState<
-    "all" | "available" | "unavailable"
-  >("all");
+  const { filters, setFilter } = useListRestoration<{
+    search: string;
+    category: MenuCategory | "all";
+    availability: AvailabilityFilter;
+  }>({
+    path: "/dashboard/menu",
+    ownerId: user?._id ?? null,
+    ready: !loading,
+    defaults: { search: "", category: "all", availability: "all" },
+    normalize: (saved) => ({
+      search: saved.search ?? "",
+      category: normalizeChoice<MenuCategory | "all">(
+        saved.category,
+        ["all", ...CATEGORIES],
+        "all"
+      ),
+      availability: normalizeChoice<AvailabilityFilter>(
+        saved.availability,
+        ["all", "available", "unavailable"],
+        "all"
+      )
+    })
+  });
+  const {
+    search,
+    category: filterCategory,
+    availability: filterAvailability
+  } = filters;
+  const setSearch = (value: string) => setFilter("search", value);
+  const setFilterCategory = (value: MenuCategory | "all") =>
+    setFilter("category", value);
+  const setFilterAvailability = (value: AvailabilityFilter) =>
+    setFilter("availability", value);
   const [deletingItem, setDeletingItem] = useState<MenuItem | null>(null);
+
+  const handleAddItem = () => {
+    captureListNavigation("/dashboard/menu/new");
+    router.push("/dashboard/menu/new");
+  };
 
   // Fetch menu items and ignore responses from obsolete requests.
   const fetchItems = useCallback(
@@ -135,7 +172,10 @@ export default function MenuManagementPage() {
   const availableCount = items.filter((i) => i.isAvailable).length;
 
   return (
-    <div>
+    <div
+      data-scroll-restoration-list="/dashboard/menu"
+      data-scroll-restoration={loading ? "loading" : "ready"}
+    >
       <motion.div
         initial={{ opacity: 0, y: -8 }}
         animate={{ opacity: 1, y: 0 }}
@@ -158,7 +198,7 @@ export default function MenuManagementPage() {
             <RefreshCw size={16} className={refreshing ? "animate-spin" : ""} />
           </button>
           <button
-            onClick={() => router.push("/dashboard/menu/new")}
+            onClick={handleAddItem}
             className="flex items-center gap-2 px-4 py-2.5 bg-brand-btn text-brand-on rounded-xl font-semibold text-sm hover:bg-brand-btn-hover shadow-lg shadow-brand/20 hover:shadow-brand/50 transition-all"
           >
             <Plus size={16} />
@@ -247,7 +287,7 @@ export default function MenuManagementPage() {
             filterCategory === "all" &&
             filterAvailability === "all" && (
               <button
-                onClick={() => router.push("/dashboard/menu/new")}
+                onClick={handleAddItem}
                 className="flex items-center gap-2 px-4 py-2.5 bg-brand hover:bg-brand-hover text-brand-on rounded-xl font-semibold text-sm transition-all"
               >
                 <Plus size={16} />

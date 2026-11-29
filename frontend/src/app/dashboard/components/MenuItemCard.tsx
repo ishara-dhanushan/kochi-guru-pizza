@@ -8,6 +8,7 @@ import { useAuth } from "@contexts/AuthContext";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import MenuCategoryIcon from "@components/MenuCategoryIcon";
+import { captureListNavigation } from "@lib/scrollRestoration";
 
 interface MenuItemCardProps {
   item: MenuItem;
@@ -120,7 +121,11 @@ export default function MenuItemCard({
         </button>
         <div className="w-px bg-divider-subtle" />
         <button
-          onClick={() => router.push(`/dashboard/menu/${item._id}`)}
+          onClick={() => {
+            const path = `/dashboard/menu/${item._id}`;
+            captureListNavigation(path);
+            router.push(path);
+          }}
           className="flex-1 flex items-center justify-center gap-1.5 py-2.5 text-xs font-medium text-content-muted hover:text-info hover:bg-info-wash dark:hover:bg-info-wash/25 transition-all"
         >
           <Pencil size={13} />

@@ -13,6 +13,7 @@ import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import { authService } from "@services/authService";
 import { getAccessToken } from "@lib/httpClient";
+import { clearPrivateRestoration } from "@lib/scrollRestoration";
 import { User } from "@typings/user";
 import { AuthContextType } from "@typings/auth";
 
@@ -83,6 +84,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   const logout = useCallback(async () => {
     try {
       await authService.logout();
+      clearPrivateRestoration(null);
       setUser(null);
       toast.success("Logged out successfully");
       router.push("/");
