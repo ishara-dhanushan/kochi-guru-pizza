@@ -3,6 +3,7 @@
 export type MenuCategory =
   | "pizza"
   | "pasta"
+  | "ramen"
   | "bun"
   | "sandwich"
   | "snack"
@@ -55,6 +56,7 @@ export type UpdateMenuItemPayload = Partial<CreateMenuItemPayload>;
 export const CATEGORY_LABELS: Record<MenuCategory, string> = {
   pizza: "Pizza",
   pasta: "Pasta",
+  ramen: "Ramen",
   bun: "Bun",
   sandwich: "Sandwich",
   snack: "Snack",
@@ -68,6 +70,7 @@ export const CATEGORY_LABELS: Record<MenuCategory, string> = {
 export const CATEGORIES: MenuCategory[] = [
   "pizza",
   "pasta",
+  "ramen",
   "bun",
   "sandwich",
   "snack",

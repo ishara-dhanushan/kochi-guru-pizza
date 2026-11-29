@@ -9,6 +9,7 @@ const priceVariantSchema = z.object({
 const categoryEnum = z.enum([
   "pizza",
   "pasta",
+  "ramen",
   "bun",
   "sandwich",
   "snack",

@@ -4,6 +4,7 @@ import mongoose, { Schema, Document } from "mongoose";
 export type MenuCategory =
   | "pizza"
   | "pasta"
+  | "ramen"
   | "bun"
   | "sandwich"
   | "snack"
@@ -72,6 +73,7 @@ const MenuItemSchema = new Schema<IMenuItem>(
       enum: [
         "pizza",
         "pasta",
+        "ramen",
         "bun",
         "sandwich",
         "snack",
