@@ -173,8 +173,7 @@ async function fillExpiryPart(
   }
 }
 
-// Keep provider-specific selectors in one place. The chooser is confirmed in
-// the traces; the card-entry markup still needs a successful headed run.
+// Keep provider-specific selectors in one place for the real sandbox card form.
 export async function completeSandboxCardPayment(
   page: Page,
   card: keyof typeof sandboxCards

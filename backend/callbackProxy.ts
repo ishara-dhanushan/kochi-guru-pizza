@@ -7,7 +7,6 @@ import {
   rmSync,
   writeFileSync
 } from "node:fs";
-import { createServer, request, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parse } from "dotenv";
@@ -16,71 +15,7 @@ import {
   payhereNotifyPath,
   paymentCallbackPorts
 } from "./src/config/payhere";
-
-function fail(response: ServerResponse): void {
-  if (response.headersSent) {
-    response.destroy();
-    return;
-  }
-  response.writeHead(502, { "Content-Type": "text/plain" });
-  response.end("Callback backend unavailable");
-}
-
-function startProxy(backendPort: number, development: boolean) {
-  // Only the actual signed callback and its readiness marker are public.
-  // Do not expose the remaining API, forward arbitrary destinations or log bodies.
-  return createServer((incoming, outgoing) => {
-    if (
-      incoming.url !== payhereNotifyPath ||
-      (incoming.method !== "GET" && incoming.method !== "POST")
-    ) {
-      outgoing.writeHead(404, { "Content-Type": "text/plain" });
-      outgoing.end("Not found");
-      return;
-    }
-
-    // E2E forwards GET to the backend's existing run marker. Development has
-    // no backend marker, so this response confirms the proxy is reachable only.
-    if (development && incoming.method === "GET") {
-      outgoing.writeHead(200, {
-        "Content-Type": "text/plain",
-        "Cache-Control": "no-store"
-      });
-      outgoing.end("Development callback proxy ready");
-      return;
-    }
-
-    const headers: Record<string, string> = {};
-    for (const name of ["content-type", "content-length"] as const) {
-      const value = incoming.headers[name];
-      if (typeof value === "string") headers[name] = value;
-    }
-
-    const upstream = request(
-      {
-        hostname: "127.0.0.1",
-        port: backendPort,
-        path: payhereNotifyPath,
-        method: incoming.method,
-        headers,
-        timeout: 30_000
-      },
-      (response) => {
-        outgoing.writeHead(response.statusCode ?? 502, {
-          "Content-Type": response.headers["content-type"] ?? "text/plain",
-          "Cache-Control": "no-store"
-        });
-        response.on("error", () => outgoing.destroy());
-        response.pipe(outgoing);
-      }
-    );
-    upstream.on("timeout", () => upstream.destroy());
-    upstream.on("error", () => fail(outgoing));
-    incoming.on("error", () => upstream.destroy());
-    outgoing.on("close", () => upstream.destroy());
-    incoming.pipe(upstream);
-  });
-}
+import { createPaymentCallbackProxy } from "./src/utils/paymentCallbackProxy";
 
 function startDevelopment(): void {
   // Read the development token explicitly from backend/.env. Never change the
@@ -137,7 +72,7 @@ function startDevelopment(): void {
   if (backendPort !== 5000)
     throw new Error("Use development backend port 5000");
   const proxyPort = paymentCallbackPorts.development;
-  const proxy = startProxy(backendPort, true);
+  const proxy = createPaymentCallbackProxy(backendPort, true);
 
   proxy.once("error", () => {
     console.error(`Could not bind development callback proxy on ${proxyPort}`);
@@ -203,7 +138,10 @@ try {
   const mode = process.argv[2];
   if (mode === "e2e" && process.env.NODE_ENV === "e2e" && !process.env.VERCEL) {
     // Playwright still owns the E2E agent and its environment configuration.
-    startProxy(5005, false).listen(paymentCallbackPorts.e2e, "127.0.0.1");
+    createPaymentCallbackProxy(5005, false).listen(
+      paymentCallbackPorts.e2e,
+      "127.0.0.1"
+    );
   } else if (mode === "development") {
     startDevelopment();
   } else {
