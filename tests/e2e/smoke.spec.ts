@@ -1,5 +1,8 @@
 // e2e/smoke.spec.ts
-import { expect, test } from "@playwright/test";
+import { ObjectId } from "mongodb";
+import { expect, test } from "../fixtures/menu";
+import { localAPI } from "../config/endpoints";
+import { withE2eDatabase } from "../helpers/database";
 
 test.describe("Application startup and connectivity smoke tests", () => {
   test("should render the login page in Chromium", async ({ page }) => {
@@ -14,16 +17,27 @@ test.describe("Application startup and connectivity smoke tests", () => {
   });
 
   test("should reach the backend connected to E2E MongoDB", async ({
-    request
+    request,
+    menuItem
   }) => {
-    const response = await request.get(
-      "http://127.0.0.1:5005/v1/menu?isAvailable=true"
-    );
+    const response = await request.get(`${localAPI}/menu?isAvailable=true`);
 
     expect(response.ok()).toBeTruthy();
 
     const body = await response.json();
 
     expect(Array.isArray(body.items)).toBe(true);
+    const persisted = await withE2eDatabase(async (database) =>
+      database
+        .collection("menuitems")
+        .findOne({ _id: new ObjectId(menuItem.id) })
+    );
+    expect(persisted?.name).toBe(menuItem.name);
+    const itemResponse = await request.get(`${localAPI}/menu/${menuItem.id}`);
+    expect(itemResponse.ok()).toBe(true);
+    expect(await itemResponse.json()).toMatchObject({
+      _id: menuItem.id,
+      name: menuItem.name
+    });
   });
 });

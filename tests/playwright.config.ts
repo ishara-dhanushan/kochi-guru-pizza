@@ -1,32 +1,15 @@
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
-import { config as loadEnv } from "dotenv";
 import { defineConfig, devices } from "@playwright/test";
+import { loadE2eEnvironment } from "./config/environment";
+import {
+  localAPI,
+  localBackendURL,
+  localFrontendURL
+} from "./config/endpoints";
 
 const repositoryRoot = resolve(import.meta.dirname, "..");
-
-const frontendURL = "http://127.0.0.1:3005";
-const backendURL = "http://127.0.0.1:5005";
-
-loadEnv({
-  path: resolve(import.meta.dirname, ".env")
-});
-
-const mongoUri = process.env.MONGO_DB_URI_E2E;
-
-if (!mongoUri) {
-  throw new Error("MONGO_DB_URI_E2E is required. Configure tests/.env first.");
-}
-
-// Reject database connections that do not target the dedicated E2E database.
-const databaseURL = new URL(mongoUri);
-
-if (
-  !["mongodb:", "mongodb+srv:"].includes(databaseURL.protocol) ||
-  databaseURL.pathname !== "/kochi_guru_pizza_e2e"
-) {
-  throw new Error("MONGO_DB_URI_E2E must target /kochi_guru_pizza_e2e");
-}
+const environment = loadE2eEnvironment(repositoryRoot);
 
 // Run the preflight only in the main Playwright process.
 // Worker processes also load this configuration, so they must skip it.
@@ -72,7 +55,7 @@ export default defineConfig({
   outputDir: "test-results",
 
   use: {
-    baseURL: frontendURL,
+    baseURL: environment.frontendURL,
 
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
@@ -81,7 +64,20 @@ export default defineConfig({
 
   projects: [
     {
+      name: "environment",
+      testMatch: /environment\.setup\.ts$/,
+      retries: 0,
+      teardown: "cleanup"
+    },
+    {
+      name: "cleanup",
+      testMatch: /environment\.teardown\.ts$/,
+      retries: 0
+    },
+    {
       name: "chromium",
+      testMatch: /\.spec\.ts$/,
+      dependencies: ["environment"],
       use: {
         ...devices["Desktop Chrome"]
       }
@@ -96,7 +92,7 @@ export default defineConfig({
       cwd: resolve(repositoryRoot, "backend"),
 
       // Wait for both Express and MongoDB to become available.
-      url: `${backendURL}/v1/menu?isAvailable=true`,
+      url: `${localBackendURL}/v1/menu?isAvailable=true`,
       timeout: 120_000,
 
       // Never connect to an unrelated server on the same port.
@@ -106,25 +102,7 @@ export default defineConfig({
       stdout: "pipe",
       stderr: "pipe",
 
-      env: {
-        NODE_ENV: "e2e",
-        PORT: "5005",
-        FRONTEND_URL: frontendURL,
-        MONGO_DB_URI_E2E: mongoUri,
-
-        JWT_SECRET: "kochi-playwright-access-token-secret",
-        REFRESH_TOKEN_SECRET: "kochi-playwright-refresh-token-secret",
-
-        GOOGLE_CLIENT_ID: "e2e-placeholder.apps.googleusercontent.com",
-        GOOGLE_CLIENT_SECRET: "e2e-placeholder",
-        GOOGLE_CALLBACK_URL: `${backendURL}/v1/auth/google/callback`,
-
-        CLOUDFLARE_ACCOUNT_ID: "e2e-placeholder",
-        R2_ACCESS_KEY_ID: "e2e-placeholder",
-        R2_SECRET_ACCESS_KEY: "e2e-placeholder",
-        R2_PUBLIC_DOMAIN: "https://example.test",
-        R2_BUCKET_NAME: "e2e-unused"
-      }
+      env: environment.backendEnv
     },
 
     {
@@ -132,7 +110,7 @@ export default defineConfig({
       command: "npm exec -- next dev --port 3005 --hostname 127.0.0.1",
       cwd: resolve(repositoryRoot, "frontend"),
 
-      url: `${frontendURL}/`,
+      url: `${localFrontendURL}/`,
       timeout: 180_000,
       reuseExistingServer: false,
 
@@ -143,12 +121,28 @@ export default defineConfig({
       env: {
         NODE_ENV: "development",
         E2E_TEST_MODE: "true",
+        E2E_RUN_ID: environment.runId,
+        E2E_FRONTEND_URL: environment.frontendURL,
 
-        NEXT_PUBLIC_API_URL: `${backendURL}/v1`,
-        INTERNAL_API_URL: `${backendURL}/v1`,
+        NEXT_PUBLIC_API_URL: environment.apiURL,
+        INTERNAL_API_URL: localAPI,
 
         NEXT_TELEMETRY_DISABLED: "1"
       }
-    }
+    },
+    // Playwright owns the tunnel process and stops it with the servers.
+    // For local runs, an already-running named tunnel can be used instead.
+    ...(environment.tunnelToken
+      ? [
+          {
+            name: "E2E callback tunnel",
+            command: "cloudflared tunnel --no-autoupdate run",
+            url: environment.notifyURL,
+            timeout: 120_000,
+            reuseExistingServer: false,
+            env: { TUNNEL_TOKEN: environment.tunnelToken }
+          }
+        ]
+      : [])
   ]
 });

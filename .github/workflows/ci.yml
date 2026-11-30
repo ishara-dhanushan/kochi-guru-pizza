@@ -115,8 +115,12 @@ jobs:
 
   e2e-check:
     name: Playwright E2E
+    # Never expose external-service credentials to fork or Dependabot PRs.
+    if: github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    permissions:
+      contents: read
 
     # Serialize E2E jobs that share the same Atlas database.
     # The three Playwright workers can still execute concurrently.
@@ -156,6 +160,14 @@ jobs:
       - name: Install Chromium and system dependencies
         run: npx playwright install --with-deps chromium
 
+      - name: Install Cloudflare Tunnel
+        run: |
+          sudo mkdir -p --mode=0755 /usr/share/keyrings
+          curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg | sudo tee /usr/share/keyrings/cloudflare-main.gpg >/dev/null
+          echo "deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main" | sudo tee /etc/apt/sources.list.d/cloudflared.list
+          sudo apt-get update
+          sudo apt-get install -y cloudflared
+
       - name: Check E2E formatting
         run: npm run format:check
 
@@ -166,6 +178,19 @@ jobs:
         run: npm run test:e2e
         env:
           MONGO_DB_URI_E2E: ${{ secrets.MONGO_DB_URI_E2E }}
+          CLOUDFLARE_ACCOUNT_ID_E2E: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_E2E }}
+          R2_ACCESS_KEY_ID_E2E: ${{ secrets.R2_ACCESS_KEY_ID_E2E }}
+          R2_SECRET_ACCESS_KEY_E2E: ${{ secrets.R2_SECRET_ACCESS_KEY_E2E }}
+          R2_PUBLIC_DOMAIN_E2E: ${{ vars.R2_PUBLIC_DOMAIN_E2E }}
+          R2_BUCKET_NAME_E2E: ${{ vars.R2_BUCKET_NAME_E2E }}
+          R2_UPLOAD_PREFIX_E2E: ${{ vars.R2_UPLOAD_PREFIX_E2E }}
+          PAYHERE_MERCHANT_ID_E2E: ${{ secrets.PAYHERE_MERCHANT_ID_E2E }}
+          PAYHERE_MERCHANT_SECRET_E2E: ${{ secrets.PAYHERE_MERCHANT_SECRET_E2E }}
+          PAYHERE_NOTIFY_URL_E2E: ${{ vars.PAYHERE_NOTIFY_URL_E2E }}
+          PAYHERE_APP_ID_E2E: ${{ secrets.PAYHERE_APP_ID_E2E }}
+          PAYHERE_APP_SECRET_E2E: ${{ secrets.PAYHERE_APP_SECRET_E2E }}
+          E2E_FRONTEND_URL: ${{ vars.E2E_FRONTEND_URL }}
+          E2E_TUNNEL_TOKEN: ${{ secrets.E2E_TUNNEL_TOKEN }}
 
       - name: Audit dependencies
         run: npm audit

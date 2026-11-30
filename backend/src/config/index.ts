@@ -1,13 +1,18 @@
 // src/config/index.ts
 import dotenv from "dotenv";
 import { parsePayHereConfig, type PayHereConfig } from "@config/payhere";
+import {
+  parsePublicOrigin,
+  resolveRuntimeEnvironment
+} from "@config/environment";
 dotenv.config();
+
+const environment = resolveRuntimeEnvironment(process.env);
 
 const {
   PORT,
   MONGO_DB_URI,
   MONGO_DB_URI_TEST,
-  MONGO_DB_URI_E2E,
   FRONTEND_URL,
   JWT_SECRET,
   JWT_EXPIRES_IN,
@@ -22,6 +27,7 @@ const {
   R2_SECRET_ACCESS_KEY,
   R2_PUBLIC_DOMAIN,
   R2_BUCKET_NAME,
+  R2_UPLOAD_PREFIX,
   PAYHERE_ENABLED,
   PAYHERE_SANDBOX,
   PAYHERE_MERCHANT_ID,
@@ -29,23 +35,15 @@ const {
   PAYHERE_NOTIFY_URL,
   PAYHERE_APP_ID,
   PAYHERE_APP_SECRET
-} = process.env;
+} = environment;
 
 // Automated tests must use dedicated databases, never the application database.
 const isTestEnvironment = NODE_ENV === "test";
-const isE2eEnvironment = NODE_ENV === "e2e";
-
-const activeMongoDbUri = isE2eEnvironment
-  ? MONGO_DB_URI_E2E
-  : isTestEnvironment
-    ? MONGO_DB_URI_TEST
-    : MONGO_DB_URI;
-
-const requiredMongoDbVariable = isE2eEnvironment
-  ? "MONGO_DB_URI_E2E"
-  : isTestEnvironment
-    ? "MONGO_DB_URI_TEST"
-    : "MONGO_DB_URI";
+// E2E has already resolved and validated MONGO_DB_URI in the helper.
+const activeMongoDbUri = isTestEnvironment ? MONGO_DB_URI_TEST : MONGO_DB_URI;
+const requiredMongoDbVariable = isTestEnvironment
+  ? "MONGO_DB_URI_TEST"
+  : "MONGO_DB_URI";
 
 // Validate required environment variables
 const requiredEnvVars = [
@@ -63,7 +61,9 @@ const requiredEnvVars = [
   "R2_BUCKET_NAME"
 ];
 
-const missingEnvVars = requiredEnvVars.filter((envVar) => !process.env[envVar]);
+const missingEnvVars = requiredEnvVars.filter(
+  (envVar) => !environment[envVar]?.trim()
+);
 
 if (missingEnvVars.length > 0) {
   throw new Error(
@@ -99,38 +99,6 @@ if (isTestEnvironment && activeMongoDbUri) {
   }
 }
 
-// Restrict browser tests to the dedicated E2E database.
-if (isE2eEnvironment && activeMongoDbUri) {
-  const e2eUri = new URL(activeMongoDbUri);
-
-  if (
-    !["mongodb:", "mongodb+srv:"].includes(e2eUri.protocol) ||
-    e2eUri.pathname !== "/kochi_guru_pizza_e2e"
-  ) {
-    throw new Error(
-      "MONGO_DB_URI_E2E must target the kochi_guru_pizza_e2e database"
-    );
-  }
-
-  // Prevent accidentally reusing the application or Jest database.
-  for (const otherUri of [MONGO_DB_URI, MONGO_DB_URI_TEST]) {
-    if (!otherUri) {
-      continue;
-    }
-
-    const parsed = new URL(otherUri);
-
-    if (
-      parsed.hostname === e2eUri.hostname &&
-      parsed.pathname === e2eUri.pathname
-    ) {
-      throw new Error(
-        "E2E tests cannot share the application or Jest test database"
-      );
-    }
-  }
-}
-
 interface Config extends PayHereConfig {
   PORT: number;
   MONGO_DB_URI: string;
@@ -149,6 +117,7 @@ interface Config extends PayHereConfig {
   R2_SECRET_ACCESS_KEY: string;
   R2_PUBLIC_DOMAIN: string;
   R2_BUCKET_NAME: string;
+  R2_UPLOAD_PREFIX: string;
 }
 
 const config: Config = {
@@ -162,13 +131,17 @@ const config: Config = {
   GOOGLE_CLIENT_ID: GOOGLE_CLIENT_ID as string,
   GOOGLE_CLIENT_SECRET: GOOGLE_CLIENT_SECRET as string,
   GOOGLE_CALLBACK_URL: GOOGLE_CALLBACK_URL as string,
-  MAX_ACTIVE_SESSIONS: Number(process.env.MAX_ACTIVE_SESSIONS) || 5,
+  MAX_ACTIVE_SESSIONS: Number(environment.MAX_ACTIVE_SESSIONS) || 5,
   NODE_ENV: NODE_ENV || "production",
   CLOUDFLARE_ACCOUNT_ID: CLOUDFLARE_ACCOUNT_ID as string,
   R2_ACCESS_KEY_ID: R2_ACCESS_KEY_ID as string,
   R2_SECRET_ACCESS_KEY: R2_SECRET_ACCESS_KEY as string,
-  R2_PUBLIC_DOMAIN: R2_PUBLIC_DOMAIN as string,
+  R2_PUBLIC_DOMAIN: parsePublicOrigin(
+    R2_PUBLIC_DOMAIN as string,
+    "R2_PUBLIC_DOMAIN"
+  ),
   R2_BUCKET_NAME: R2_BUCKET_NAME as string,
+  R2_UPLOAD_PREFIX: R2_UPLOAD_PREFIX as string,
   ...parsePayHereConfig({
     PAYHERE_ENABLED,
     PAYHERE_SANDBOX,

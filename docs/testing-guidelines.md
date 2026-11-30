@@ -240,7 +240,8 @@ Run the configured test typecheck rather than relying on test runtime alone.
 - Make locators unambiguous. Example: Next.js can render its own `role="alert"` element, so filter by the expected validation text when multiple alerts exist.
 - Verify the important result in UI **and**, when essential, the dedicated E2E database (e.g., a new order's ownership and total).
 - Register a distinct test account through the real API when the workflow requires authentication. Do not rely on a shared demo account.
-- Reuse existing menu/customer fixtures, unique record identifiers, and record-specific cleanup.
+- Reuse real account and menu fixtures, unique identifiers, and record-specific cleanup.
+- Exercise real R2 and PayHere sandbox services for applicable workflows; see [End-to-end testing](e2e-testing.md).
 - Do not rely on static fixture counts, shared state between workers, or test ordering.
 
 ### Choosing browser-level coverage
@@ -269,7 +270,7 @@ Required practices:
 9. Do not introduce blanket retries for authentication failures, authorization problems, database operations, or failing assertions.
 10. Preserve concurrency groups where CI jobs share the same dedicated test database.
 
-Playwright currently runs Chromium with **three workers**, and CI permits **one Playwright retry**. A flaky test still needs investigation even when a retry eventually passes.
+Playwright runs Chromium with **three workers**, and CI permits **one Playwright retry** for ordinary browser workflows. Real sandbox payment cases and environment setup/cleanup use zero retries. A flaky test still needs investigation even when a retry eventually passes.
 
 ### Database preflight and fixture lifecycle
 
@@ -323,18 +324,19 @@ The E2E fixture helper `tests/helpers/database.ts` also allows up to three conne
 | ----------------------------------- | -------------------------------------- |
 | Local integration database variable | `MONGO_DB_URI_TEST` in `backend/.env`  |
 | Local E2E database variable         | `MONGO_DB_URI_E2E` in `tests/.env`     |
-| E2E frontend                        | `http://127.0.0.1:3005`                |
+| E2E external services | Required R2 and PayHere sandbox variables in `tests/.env` |
+| E2E frontend | `http://127.0.0.1:3005`; approved public E2E origin if configured |
 | E2E backend                         | `http://127.0.0.1:5005`                |
-| API base URL                        | `http://127.0.0.1:5005/v1`             |
+| API base URL | Local fixture API; dedicated callback origin for public E2E browser API |
 | Backend environment                 | `NODE_ENV=e2e`                         |
 | Isolated Next.js output             | `.next-e2e/` when `E2E_TEST_MODE=true` |
 | Existing-server reuse               | Disabled for both applications         |
-| Test timeout / assertion timeout    | 60 seconds / 15 seconds                |
-| Playwright retry count              | 0 locally; 1 in CI                     |
+| Test timeout / assertion timeout | 60 seconds / 15 seconds; longer timeout for external payment workflows |
+| Playwright retry count | 0 locally; 1 in CI except sandbox payments and environment projects |
 
 Use the existing `.env.example` files as templates. CI-provided environment variables take precedence over local dotenv values. Never commit actual credentials or copy production connection strings into test configuration.
 
-Playwright starts both real application servers automatically and waits for their configured readiness endpoints. Do not reuse a normal development server for these tests. Install the existing workspace dependencies and Chromium before the first run. If connection diagnosis is needed, use `npm --prefix tests run db:preflight`; a normal Playwright run already invokes its own preflight.
+Playwright starts both real application servers and the configured tunnel connector. The setup project verifies routing and real R2 access; cleanup is scoped to the run. See [End-to-end testing](e2e-testing.md) for provisioning. Do not reuse normal development servers. The existing MongoDB preflight runs automatically; use `npm --prefix tests run db:preflight` for diagnosis.
 
 ## 7. Feature Coverage: What to Test
 
@@ -415,6 +417,7 @@ From the **repository root** (same syntax in PowerShell and Bash):
 # Backend
 npm --prefix backend run format:check
 npm --prefix backend run lint
+npm --prefix backend run typecheck
 npm --prefix backend run test:typecheck
 npm --prefix backend run test:unit:coverage
 npm --prefix backend run test:integration:coverage
@@ -480,17 +483,18 @@ flowchart TB
   FSTATIC["Install, format, lint and typecheck"]
   FTEST["Unit and integration coverage"]
   FBUILD["Next.js production build"]
-  BSTATIC["Install, format, lint, build and test typecheck"]
+  BSTATIC["Install, format, lint and typecheck source and tests"]
   BTEST["Unit and integration coverage"]
-  ESTATIC["Install workspaces and Chromium; format and typecheck"]
-  ETEST["Database preflight, servers and browser tests"]
+  BBUILD["Express production build"]
+  ESTATIC["Install workspaces, Chromium and tunnel; format and typecheck"]
+  ETEST["Preflight, real servers, sandbox workflows and scoped cleanup"]
   FAUDIT["Frontend npm audit"]
   BAUDIT["Backend npm audit"]
   EAUDIT["E2E npm audit"]
   REVIEW["Review required checks and audit output"]
 
   TRIGGER --> FE --> FSTATIC --> FTEST --> FBUILD --> FAUDIT
-  TRIGGER --> BE --> BSTATIC --> BTEST --> BAUDIT
+  TRIGGER --> BE --> BSTATIC --> BTEST --> BBUILD --> BAUDIT
   TRIGGER --> E2E --> ESTATIC --> ETEST --> EAUDIT
   FAUDIT --> REVIEW
   BAUDIT --> REVIEW
@@ -502,7 +506,7 @@ flowchart TB
   classDef audit fill:#594323,stroke:#e5b66a,color:#ffffff;
   classDef common fill:#42454c,stroke:#a0a7b2,color:#ffffff;
   class FE,FSTATIC,FTEST,FBUILD frontend;
-  class BE,BSTATIC,BTEST backend;
+  class BE,BSTATIC,BTEST,BBUILD backend;
   class E2E,ESTATIC,ETEST browser;
   class FAUDIT,BAUDIT,EAUDIT audit;
   class TRIGGER,REVIEW common;
@@ -518,7 +522,7 @@ The diagram shows the successful path through the three independent jobs in `.gi
 | `backend-check`                | `kochi-backend-test-database` | `cancel-in-progress: false` |
 | `e2e-check` (`Playwright E2E`) | `kochi-e2e-test-database`     | `cancel-in-progress: false` |
 
-The two database-backed jobs use distinct concurrency groups to prevent overlapping runs against their respective shared test databases. Preserve these groups and the three-worker limits unless the database strategy changes. The E2E job has a 20-minute timeout and supplies `MONGO_DB_URI_E2E` via GitHub Actions secrets; the backend integration step supplies `MONGO_DB_URI_TEST`. Do not print secrets in logs.
+The two database-backed jobs use distinct concurrency groups to prevent overlapping runs against their respective shared test databases. Preserve these groups and the three-worker limits unless the database strategy changes. The E2E job has a 30-minute timeout and requires isolated MongoDB, R2, PayHere sandbox and tunnel configuration described in [End-to-end testing](e2e-testing.md). Fork and Dependabot pull requests do not execute the credential-backed job. The backend integration step supplies `MONGO_DB_URI_TEST`. Do not print secrets in logs.
 
 Each workspace has a dependency audit:
 

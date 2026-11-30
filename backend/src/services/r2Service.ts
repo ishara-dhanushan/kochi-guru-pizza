@@ -6,9 +6,11 @@ import {
 } from "@aws-sdk/client-s3";
 import MenuItem, { IMenuItem } from "@models/MenuItem";
 import config from "@config/index";
-import dotenv from "dotenv";
-
-dotenv.config();
+import {
+  getManagedR2Key,
+  getReferencedR2Key,
+  isManagedR2Key
+} from "@utils/r2Paths";
 
 const r2Client = new S3Client({
   region: "auto",
@@ -21,6 +23,7 @@ const r2Client = new S3Client({
 
 const BUCKET_NAME = config.R2_BUCKET_NAME;
 const PUBLIC_DOMAIN = config.R2_PUBLIC_DOMAIN;
+const UPLOAD_PREFIX = config.R2_UPLOAD_PREFIX;
 
 export const uploadToR2 = async (file: Express.Multer.File) => {
   const now = new Date();
@@ -38,7 +41,7 @@ export const uploadToR2 = async (file: Express.Multer.File) => {
     "image/webp": "webp"
   };
   const extension = MIME_MAP[file.mimetype] || "jpg";
-  const fileName = `uploads/menu_image_${timestamp}.${extension}`;
+  const fileName = `${UPLOAD_PREFIX}menu_image_${timestamp}.${extension}`;
 
   await r2Client.send(
     new PutObjectCommand({
@@ -53,13 +56,8 @@ export const uploadToR2 = async (file: Express.Multer.File) => {
 };
 
 export const deleteFromR2 = async (url: string) => {
-  if (!url.startsWith(PUBLIC_DOMAIN)) {
-    throw new Error("Invalid image URL: Domain mismatch");
-  }
-
-  const key = url.replace(`${PUBLIC_DOMAIN}/`, "");
-
-  if (!key.startsWith("uploads/")) {
+  const key = getManagedR2Key(url, PUBLIC_DOMAIN, UPLOAD_PREFIX);
+  if (!key) {
     throw new Error("Invalid image path: Access denied to this directory");
   }
 
@@ -82,13 +80,22 @@ export const reconcileStorage = async (dryRun: boolean = false) => {
     listedObjects = await r2Client.send(
       new ListObjectsV2Command({
         Bucket: BUCKET_NAME,
+        Prefix: UPLOAD_PREFIX,
         ContinuationToken: continuationToken
       })
     );
 
     const keys = listedObjects.Contents?.map((obj) => obj.Key) || [];
-    bucketKeys.push(...keys.filter((key): key is string => !!key));
+    // Defend against an unexpected listing response as well as the S3 prefix filter.
+    bucketKeys.push(
+      ...keys.filter(
+        (key): key is string => !!key && isManagedR2Key(key, UPLOAD_PREFIX)
+      )
+    );
     continuationToken = listedObjects.NextContinuationToken;
+    if (listedObjects.IsTruncated && !continuationToken) {
+      throw new Error("Incomplete R2 object listing");
+    }
   } while (listedObjects.IsTruncated);
   const menuItems = (await MenuItem.find()) as IMenuItem[];
 
@@ -96,8 +103,8 @@ export const reconcileStorage = async (dryRun: boolean = false) => {
   menuItems.forEach((item: IMenuItem) => {
     if (item.images && Array.isArray(item.images)) {
       item.images.forEach((imgUrl) => {
-        const key = imgUrl.replace(`${PUBLIC_DOMAIN}/`, "");
-        activeImages.add(key);
+        const key = getReferencedR2Key(imgUrl, PUBLIC_DOMAIN, UPLOAD_PREFIX);
+        if (key) activeImages.add(key);
       });
     }
   });
@@ -107,7 +114,7 @@ export const reconcileStorage = async (dryRun: boolean = false) => {
 
   if (!dryRun) {
     for (const key of orphanedKeys) {
-      if (!key) continue;
+      if (!isManagedR2Key(key, UPLOAD_PREFIX)) continue;
       await r2Client.send(
         new DeleteObjectCommand({
           Bucket: BUCKET_NAME,

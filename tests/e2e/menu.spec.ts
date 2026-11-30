@@ -8,7 +8,7 @@ test.describe("Menu browsing browser workflows", () => {
   }) => {
     await page.goto("/menu");
 
-    // Confirm that the product inserted into MongoDB reaches the public menu.
+    // Confirm that the product created through the real API reaches the public menu.
     const heading = page.getByRole("heading", {
       name: menuItem.name,
       exact: true

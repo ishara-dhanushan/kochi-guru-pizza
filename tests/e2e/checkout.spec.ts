@@ -1,35 +1,9 @@
 // e2e/checkout.spec.ts
 import { ObjectId } from "mongodb";
-import type { Page } from "@playwright/test";
-import { test, expect } from "../fixtures/customer";
+import { test, expect } from "../fixtures/menu";
 import { withE2eDatabase } from "../helpers/database";
-
-async function prepareCheckout(
-  page: Page,
-  customer: { email: string; password: string },
-  menuItem: { id: string; name: string }
-): Promise<void> {
-  // Authenticate through the actual login form and backend.
-  await page.goto("/login");
-  await page.getByLabel("Email").fill(customer.email);
-  await page.getByLabel("Password").fill(customer.password);
-  await page.getByRole("button", { name: "Login", exact: true }).click();
-  await expect(page).not.toHaveURL(/\/login(?:\?.*)?$/);
-
-  await page.goto("/menu");
-  const card = page.locator("div.group").filter({
-    has: page.getByRole("heading", { name: menuItem.name, exact: true })
-  });
-  await expect(card).toBeVisible();
-  await card.getByRole("button", { name: "Add to Cart" }).click();
-  await page.goto("/cart");
-  const checkout = page.getByRole("button", { name: /Proceed to Checkout/ });
-  await expect(checkout).toBeEnabled();
-  await checkout.click();
-  await expect(
-    page.getByRole("heading", { name: "Checkout", exact: true })
-  ).toBeVisible();
-}
+import { prepareCheckout } from "../helpers/checkout";
+import { getStoredQuantity } from "../helpers/cart";
 
 test.describe("Authenticated customer checkout and order history", () => {
   test("should place one order, show its history, and clear purchased items", async ({
@@ -39,6 +13,9 @@ test.describe("Authenticated customer checkout and order history", () => {
   }) => {
     await prepareCheckout(page, customer, menuItem);
     await page.getByLabel("Contact Phone Number").fill("0771234567");
+    await expect(
+      page.getByRole("radio", { name: /Cash at Pickup/ })
+    ).toBeChecked();
     await page.getByRole("button", { name: "Place Order" }).click();
     await expect(
       page.getByRole("heading", { name: "Order Placed Successfully" })
@@ -52,6 +29,15 @@ test.describe("Authenticated customer checkout and order history", () => {
     expect(order?.items).toHaveLength(1);
     expect(order?.items[0].menuItemId.toHexString()).toBe(menuItem.id);
     expect(order?.total).toBe(menuItem.largePrice);
+    expect(order?.paymentMethod).toBe("cash");
+    expect(order?.paymentStatus).toBe("unpaid");
+    expect(order?.status).toBe("pending");
+    expect(
+      await withE2eDatabase(async (database) =>
+        database.collection("payments").countDocuments({ orderId: order!._id })
+      )
+    ).toBe(0);
+    await expect.poll(() => getStoredQuantity(page, menuItem.id)).toBe(0);
 
     await page.getByRole("link", { name: "View My Orders" }).click();
     await expect(
