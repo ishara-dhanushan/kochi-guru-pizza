@@ -204,6 +204,36 @@ export async function completeSandboxCardPayment(
   if (!isSandboxFrame(frame))
     throw new Error("Refusing to enter test card data outside PayHere sandbox");
 
+  // Visible inputs can appear before PayHere's validation scripts initialize.
+  // Observe the provider's validator instance; never invoke or bypass it.
+  await frame.waitForLoadState("domcontentloaded", {
+    timeout: 15_000
+  });
+
+  await frame.waitForFunction(
+    (origin) => {
+      if (window.location.origin !== origin) return false;
+
+      const form = document.querySelector("#paymentForm");
+      const jquery = (
+        window as Window & {
+          jQuery?: (element: Element) => { data(key: string): unknown };
+        }
+      ).jQuery;
+
+      return Boolean(
+        form &&
+        typeof jquery === "function" &&
+        jquery(form).data("bootstrapValidator")
+      );
+    },
+    sandboxOrigin,
+    { timeout: 15_000 }
+  );
+
+  if (!isSandboxFrame(frame))
+    throw new Error("Refusing to enter test card data outside PayHere sandbox");
+
   const holder = frame
     .getByLabel(/name on card|cardholder|card holder/i)
     .or(
@@ -263,10 +293,18 @@ export async function completeSandboxCardPayment(
   await cvv.fill("123", { timeout: 15_000 });
   if (!isSandboxFrame(frame))
     throw new Error("Refusing to submit outside PayHere sandbox");
-  await frame
+
+  const submit = frame
     .getByRole("button", { name: /^(pay|submit|confirm payment)/i })
     .or(frame.locator('input[type="submit"]'))
     .filter({ visible: true })
-    .first()
-    .click({ timeout: 15_000 });
+    .first();
+
+  await expect(submit, "PayHere sandbox form must pass validation").toBeEnabled(
+    {
+      timeout: 15_000
+    }
+  );
+
+  await submit.click({ timeout: 15_000 });
 }

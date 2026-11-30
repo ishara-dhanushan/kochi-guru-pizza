@@ -1,5 +1,11 @@
 // src/config/payhere.ts
 
+export const payhereNotifyPath = "/v1/payments/payhere/notify";
+export const paymentCallbackPorts = {
+  development: 8090,
+  e2e: 8085
+} as const;
+
 interface RawPayHereConfig {
   PAYHERE_ENABLED?: string;
   PAYHERE_SANDBOX?: string;

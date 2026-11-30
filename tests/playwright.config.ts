@@ -134,8 +134,9 @@ export default defineConfig({
     // Expose only the callback, never the full test API or frontend.
     {
       name: "E2E callback proxy :8085",
-      command: "npm exec -- tsx helpers/callbackProxy.ts",
-      cwd: import.meta.dirname,
+      command: "npm exec -- tsx callbackProxy.ts e2e",
+      cwd: resolve(repositoryRoot, "backend"),
+      env: { NODE_ENV: "e2e" },
       url: `${callbackProxyURL}${payhereNotifyPath}`,
       timeout: 120_000,
       reuseExistingServer: false,

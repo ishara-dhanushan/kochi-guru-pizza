@@ -2,6 +2,8 @@
 
 This guide describes the real application E2E environment. It complements [testing-guidelines.md](testing-guidelines.md), which defines the project's general testing conventions. Unit and integration tests retain deterministic provider mocks where appropriate. Browser E2E tests use actual Next.js, Express, MongoDB, Cloudflare R2 and PayHere sandbox services. No gateway responses, notifications or authentication tokens are fabricated.
 
+For manual development and production payments, see [Payment configuration](payment-configuration.md). The shared callback proxy lives in `backend/callbackProxy.ts`; Playwright owns the E2E agent and does not load development tunnel credentials.
+
 ## Environment selection
 
 Playwright loads `tests/.env` (CI environment values take precedence). `tests/config/environment.ts` validates the critical provider settings using the same pure helper as the Express backend, `backend/src/config/environment.ts`. Express loads its ordinary configuration and resolves the E2E overrides before initializing the database or providers when `NODE_ENV=e2e`. Missing or empty required E2E values abort initialization, even if an ordinary value exists. The helper does not mutate the source environment.

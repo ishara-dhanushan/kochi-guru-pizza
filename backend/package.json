@@ -5,6 +5,7 @@
   "main": "src/server.ts",
   "scripts": {
     "dev": "tsx watch src/server.ts",
+    "dev:payments": "tsx callbackProxy.ts development",
     "build": "npm run lint && tsc && tsc-alias -p tsconfig.json",
     "start": "node dist/server.js",
     "lint": "eslint .",
