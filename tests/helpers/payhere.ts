@@ -28,23 +28,36 @@ export async function beginGatewayPayment(
   await page.getByLabel("City", { exact: true }).fill("Colombo");
   await page.getByLabel("Country").fill("Sri Lanka");
 
-  const initiated = page.waitForResponse(
-    (response) =>
-      new URL(response.url()).pathname === `/v1/orders/${orderId}/payments` &&
-      response.request().method() === "POST"
-  );
-  const gateway = page.waitForRequest((request) => {
-    const url = new URL(request.url());
-    return (
-      url.origin === sandboxOrigin &&
-      request.method() === "POST" &&
-      url.pathname === "/pay/checkout"
-    );
-  });
   const pay = page.getByRole("button", { name: /^Pay Rs\./ });
   await expect(pay).toBeEnabled();
-  const [response] = await Promise.all([initiated, gateway, pay.click()]);
-  expect(response.ok()).toBe(true);
+
+  // Register both listeners before clicking. The JavaScript SDK uses
+  // checkoutJ, not the redirect-based Checkout API's checkout endpoint.
+  const [response, gatewayResponse] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === `/v1/orders/${orderId}/payments` &&
+        response.request().method() === "POST",
+      { timeout: 30_000 }
+    ),
+    page.waitForResponse(
+      (response) => {
+        const url = new URL(response.url());
+        return (
+          url.origin === sandboxOrigin &&
+          response.request().method() === "POST" &&
+          url.pathname === "/pay/checkoutJ"
+        );
+      },
+      { timeout: 30_000 }
+    ),
+    pay.click()
+  ]);
+  expect(response.status()).toBe(201);
+  expect(gatewayResponse.status()).toBe(200);
+  const gateway = (await gatewayResponse.json()) as { status: number };
+  // This confirms checkout initialization only, not payment success.
+  expect(gateway.status).toBe(1);
   const result = (await response.json()) as {
     payment: {
       orderId: string;
@@ -76,6 +89,9 @@ export async function beginGatewayPayment(
     currency: "LKR",
     notify_url: process.env.PAYHERE_NOTIFY_URL_E2E?.trim()
   });
+
+  // Wait for the real sandbox chooser before proceeding or abandoning it.
+  await findSandboxCardFrame(page);
 }
 
 function isSandboxFrame(frame: Frame): boolean {
@@ -99,13 +115,9 @@ function cardNumber(frame: Frame): Locator {
 }
 
 function cardMethod(frame: Frame): Locator {
-  return frame
-    .getByRole("button", {
-      name: /visa|mastercard|credit.*debit|card payment/i
-    })
-    .or(frame.getByText(/credit\s*\/\s*debit card|visa\s*\/\s*mastercard/i))
-    .filter({ visible: true })
-    .first();
+  // The real sandbox chooser renders VISA as a clickable div containing an
+  // image, not as a button or a text label (confirmed in the browser traces).
+  return frame.locator("#payment_container_VISA").filter({ visible: true });
 }
 
 async function findSandboxCardFrame(page: Page): Promise<Frame> {
@@ -161,15 +173,15 @@ async function fillExpiryPart(
   }
 }
 
-// Keep provider-specific selectors in one place. Their exact markup must be
-// confirmed against the real sandbox iframe during the first headed run.
+// Keep provider-specific selectors in one place. The chooser is confirmed in
+// the traces; the card-entry markup still needs a successful headed run.
 export async function completeSandboxCardPayment(
   page: Page,
   card: keyof typeof sandboxCards
 ): Promise<void> {
   let frame = await findSandboxCardFrame(page);
   if (!(await cardNumber(frame).isVisible())) {
-    await cardMethod(frame).click();
+    await cardMethod(frame).click({ timeout: 15_000 });
     await expect
       .poll(
         async () => {
@@ -181,7 +193,11 @@ export async function completeSandboxCardPayment(
           }
           return false;
         },
-        { timeout: 30_000 }
+        {
+          timeout: 30_000,
+          message:
+            "PayHere sandbox card number field did not appear after VISA selection"
+        }
       )
       .toBe(true);
   }
@@ -199,8 +215,9 @@ export async function completeSandboxCardPayment(
     .first();
   const number = cardNumber(frame);
   await expect(number).toBeVisible();
-  await number.fill(sandboxCards[card]);
-  await holder.fill("E2E CUSTOMER");
+  await number.fill(sandboxCards[card], { timeout: 15_000 });
+  await expect(holder, "PayHere sandbox cardholder field").toBeVisible();
+  await holder.fill("E2E CUSTOMER", { timeout: 15_000 });
 
   const expiryYear = String(new Date().getFullYear() + 2);
   const combinedExpiry = frame
@@ -242,7 +259,8 @@ export async function completeSandboxCardPayment(
     )
     .filter({ visible: true })
     .first();
-  await cvv.fill("123");
+  await expect(cvv, "PayHere sandbox security-code field").toBeVisible();
+  await cvv.fill("123", { timeout: 15_000 });
   if (!isSandboxFrame(frame))
     throw new Error("Refusing to submit outside PayHere sandbox");
   await frame
@@ -250,5 +268,5 @@ export async function completeSandboxCardPayment(
     .or(frame.locator('input[type="submit"]'))
     .filter({ visible: true })
     .first()
-    .click();
+    .click({ timeout: 15_000 });
 }

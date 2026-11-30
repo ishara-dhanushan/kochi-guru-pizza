@@ -1,6 +1,6 @@
 // e2e/environment.setup.ts
 import { test, expect } from "@playwright/test";
-import { localAPI } from "../config/endpoints";
+import { localAPI, payhereNotifyPath } from "../config/endpoints";
 import { withTestAccount } from "../fixtures/accounts";
 import { getAccountToken } from "../helpers/auth";
 import { reconcileRunStorage } from "../helpers/storage";
@@ -19,7 +19,7 @@ test("should reach this E2E frontend and callback backend", async ({
   expect(frontend.ok()).toBe(true);
   expect(frontend.headers()["x-e2e-run-id"]).toBe(runId);
 
-  const local = await request.get(`${localAPI}/payments/payhere/notify`);
+  const local = await request.get(new URL(payhereNotifyPath, localAPI).href);
   expect(local.ok()).toBe(true);
   expect(await local.json()).toEqual({ runId });
 
@@ -31,6 +31,7 @@ test("should reach this E2E frontend and callback backend", async ({
         try {
           const response = await request.get(notifyURL, {
             maxRedirects: 0,
+            headers: { "ngrok-skip-browser-warning": "1" },
             timeout: 5000
           });
           if (!response.ok()) return null;
@@ -46,6 +47,14 @@ test("should reach this E2E frontend and callback backend", async ({
       }
     )
     .toBe(runId);
+
+  // Confirm that unrelated public API routes are blocked by the callback proxy.
+  const blocked = await request.get(new URL("/v1/menu", notifyURL).href, {
+    maxRedirects: 0,
+    headers: { "ngrok-skip-browser-warning": "1" }
+  });
+  expect(blocked.status()).toBe(404);
+  expect(await blocked.text()).toBe("Not found");
 
   const availability = await request.get(`${localAPI}/payments/availability`);
   expect(availability.ok()).toBe(true);

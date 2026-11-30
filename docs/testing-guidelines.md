@@ -325,9 +325,9 @@ The E2E fixture helper `tests/helpers/database.ts` also allows up to three conne
 | Local integration database variable | `MONGO_DB_URI_TEST` in `backend/.env`  |
 | Local E2E database variable         | `MONGO_DB_URI_E2E` in `tests/.env`     |
 | E2E external services | Required R2 and PayHere sandbox variables in `tests/.env` |
-| E2E frontend | `http://127.0.0.1:3005`; approved public E2E origin if configured |
-| E2E backend                         | `http://127.0.0.1:5005`                |
-| API base URL | Local fixture API; dedicated callback origin for public E2E browser API |
+| E2E frontend | `http://localhost:3005` |
+| E2E backend                         | `http://localhost:5005`                |
+| API base URL | Local browser and fixture API; public ngrok callback only |
 | Backend environment                 | `NODE_ENV=e2e`                         |
 | Isolated Next.js output             | `.next-e2e/` when `E2E_TEST_MODE=true` |
 | Existing-server reuse               | Disabled for both applications         |
@@ -336,7 +336,7 @@ The E2E fixture helper `tests/helpers/database.ts` also allows up to three conne
 
 Use the existing `.env.example` files as templates. CI-provided environment variables take precedence over local dotenv values. Never commit actual credentials or copy production connection strings into test configuration.
 
-Playwright starts both real application servers and the configured tunnel connector. The setup project verifies routing and real R2 access; cleanup is scoped to the run. See [End-to-end testing](e2e-testing.md) for provisioning. Do not reuse normal development servers. The existing MongoDB preflight runs automatically; use `npm --prefix tests run db:preflight` for diagnosis.
+Playwright starts both real application servers, the callback-only proxy and the ngrok agent. The setup project verifies routing and real R2 access; cleanup is scoped to the run. See [End-to-end testing](e2e-testing.md) for provisioning. Do not reuse normal development servers. The existing MongoDB preflight runs automatically; use `npm --prefix tests run db:preflight` for diagnosis.
 
 ## 7. Feature Coverage: What to Test
 

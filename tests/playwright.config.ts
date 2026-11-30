@@ -3,9 +3,11 @@ import { resolve } from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 import { loadE2eEnvironment } from "./config/environment";
 import {
+  callbackProxyURL,
   localAPI,
   localBackendURL,
-  localFrontendURL
+  localFrontendURL,
+  payhereNotifyPath
 } from "./config/endpoints";
 
 const repositoryRoot = resolve(import.meta.dirname, "..");
@@ -122,7 +124,6 @@ export default defineConfig({
         NODE_ENV: "development",
         E2E_TEST_MODE: "true",
         E2E_RUN_ID: environment.runId,
-        E2E_FRONTEND_URL: environment.frontendURL,
 
         NEXT_PUBLIC_API_URL: environment.apiURL,
         INTERNAL_API_URL: localAPI,
@@ -130,19 +131,27 @@ export default defineConfig({
         NEXT_TELEMETRY_DISABLED: "1"
       }
     },
-    // Playwright owns the tunnel process and stops it with the servers.
-    // For local runs, an already-running named tunnel can be used instead.
-    ...(environment.tunnelToken
-      ? [
-          {
-            name: "E2E callback tunnel",
-            command: "cloudflared tunnel --no-autoupdate run",
-            url: environment.notifyURL,
-            timeout: 120_000,
-            reuseExistingServer: false,
-            env: { TUNNEL_TOKEN: environment.tunnelToken }
-          }
-        ]
-      : [])
+    // Expose only the callback, never the full test API or frontend.
+    {
+      name: "E2E callback proxy :8085",
+      command: "npm exec -- tsx helpers/callbackProxy.ts",
+      cwd: import.meta.dirname,
+      url: `${callbackProxyURL}${payhereNotifyPath}`,
+      timeout: 120_000,
+      reuseExistingServer: false,
+      stdout: "pipe",
+      stderr: "pipe"
+    },
+    // Playwright owns the agent; no persistent local or CI service is needed.
+    {
+      name: "E2E ngrok callback tunnel",
+      command: `ngrok http ${callbackProxyURL} --url=${environment.ngrokOrigin} --inspect=false --log=stdout`,
+      url: environment.notifyURL,
+      timeout: 120_000,
+      reuseExistingServer: false,
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { NGROK_AUTHTOKEN: environment.ngrokAuthtoken }
+    }
   ]
 });

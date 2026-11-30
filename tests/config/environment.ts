@@ -5,7 +5,6 @@ import { resolve } from "node:path";
 import { config as loadEnv, parse } from "dotenv";
 import {
   E2E_REQUIRED_VARIABLES,
-  parsePublicOrigin,
   resolveRuntimeEnvironment
 } from "../../backend/src/config/environment";
 import { localFrontendURL, localAPI } from "./endpoints";
@@ -30,30 +29,21 @@ export function loadE2eEnvironment(repositoryRoot: string) {
     NODE_ENV: "e2e"
   });
 
-  const frontendURL = process.env.E2E_FRONTEND_URL?.trim()
-    ? parsePublicOrigin(process.env.E2E_FRONTEND_URL, "E2E_FRONTEND_URL")
-    : localFrontendURL;
+  // PayHere sandbox accepts localhost as the integrating domain. Only the
+  // payment notification needs a public HTTPS endpoint.
+  const frontendURL = localFrontendURL;
+  const apiURL = localAPI;
   const notifyURL = selected.PAYHERE_NOTIFY_URL!;
-  const apiURL =
-    frontendURL === localFrontendURL
-      ? localAPI
-      : `${new URL(notifyURL).origin}/v1`;
-
-  // Never connect a test browser to the normal application's public origin.
-  if (
-    frontendURL !== localFrontendURL &&
-    frontendURL === ordinary.FRONTEND_URL?.replace(/\/$/, "")
-  ) {
+  const ngrokOrigin = new URL(notifyURL).origin;
+  if (!/^https:\/\/[a-z0-9-]+\.ngrok-free\.(dev|app)$/.test(ngrokOrigin)) {
     throw new Error(
-      "E2E_FRONTEND_URL must not be the normal application origin"
+      "PAYHERE_NOTIFY_URL_E2E must use the assigned ngrok domain"
     );
   }
 
-  const tunnelToken = process.env.E2E_TUNNEL_TOKEN?.trim() || "";
-  if (process.env.CI && !tunnelToken) {
-    throw new Error(
-      "E2E_TUNNEL_TOKEN is required in CI to start the isolated callback tunnel"
-    );
+  const ngrokAuthtoken = process.env.NGROK_AUTHTOKEN?.trim();
+  if (!ngrokAuthtoken) {
+    throw new Error("NGROK_AUTHTOKEN is required for the E2E callback tunnel");
   }
 
   // Workers inherit the run marker. It is not an authentication secret.
@@ -73,7 +63,8 @@ export function loadE2eEnvironment(repositoryRoot: string) {
     frontendURL,
     apiURL,
     notifyURL,
-    tunnelToken,
+    ngrokOrigin,
+    ngrokAuthtoken,
     runId,
     backendEnv: {
       ...providerEnv,

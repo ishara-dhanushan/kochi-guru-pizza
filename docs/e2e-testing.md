@@ -53,10 +53,9 @@ flowchart TB
 | `PAYHERE_NOTIFY_URL_E2E` | Public HTTPS notification URL | Variable |
 | `PAYHERE_APP_ID_E2E` | Sandbox Retrieval API app ID | Secret |
 | `PAYHERE_APP_SECRET_E2E` | Sandbox Retrieval API app secret | Secret |
-| `E2E_FRONTEND_URL` | Approved public E2E frontend origin, when required by PayHere | Variable (optional locally) |
-| `E2E_TUNNEL_TOKEN` | Dedicated named Cloudflare Tunnel token | Secret (required in CI) |
+| `NGROK_AUTHTOKEN` | ngrok agent authentication token | Secret |
 
-All of the provider variables above are required except the two explicitly marked optional for local use. There is no `PAYHERE_SANDBOX_E2E` override: the backend forces `PAYHERE_SANDBOX=true` and `PAYHERE_ENABLED=true` for E2E. A known live merchant configuration cannot be reused. The sandbox endpoints themselves are the final authority on whether supplied credentials are genuine sandbox credentials. A successful configuration parse is not evidence of provider authentication.
+All of the variables above are required. There is no `PAYHERE_SANDBOX_E2E` override: the backend forces `PAYHERE_SANDBOX=true` and `PAYHERE_ENABLED=true` for E2E. A known live merchant configuration cannot be reused. The sandbox endpoints themselves are the final authority on whether supplied credentials are genuine sandbox credentials. A successful configuration parse is not evidence of provider authentication.
 
 JWT keys are generated automatically for the Playwright backend process, rather than requiring separate secrets or sharing production signing keys. Ordinary Google OAuth client credentials may be reused; the callback URL is selected for the E2E backend. If absent, local password-authentication tests use nonfunctional OAuth placeholders. An interactive Google OAuth account workflow is not part of this suite; testing it requires an approved E2E redirect URI and a suitable test Google account.
 
@@ -93,15 +92,33 @@ If a process is terminated before teardown runs, an isolated run directory may r
 
 ## Local and CI infrastructure
 
-The runner owns the local frontend (`127.0.0.1:3005`), backend (`127.0.0.1:5005`) and optional named Cloudflare Tunnel connector. It does not reuse normal development servers. The frontend keeps `.next-e2e` isolated from `.next`. The backend binds to loopback in E2E mode. The fixture API always talks directly to the local backend, and browser requests use the selected E2E frontend/API origins.
+The runner owns the local frontend (`localhost:3005`), backend (`localhost:5005`), callback-only proxy (`127.0.0.1:8085`) and ngrok agent. The application servers bind to IPv4 loopback. It does not reuse normal development servers. The frontend keeps `.next-e2e` isolated from `.next`. Browser and fixture API requests stay local. Only PayHere callbacks are exposed to the internet.
 
-PayHere needs a publicly reachable HTTPS notification URL and a merchant secret associated with the integrating domain. Configure a dedicated named Cloudflare Tunnel (or an equivalent trusted forwarding setup for local tests):
-
-1. Create a tunnel reserved for E2E, not the normal application tunnel. Route a dedicated callback hostname to `http://127.0.0.1:5005`; both GET and POST on `/v1/payments/payhere/notify` must reach that process. Do not send it to the production API.
-2. If the sandbox merchant requires an approved public frontend domain, route a dedicated frontend hostname to `http://127.0.0.1:3005`. Set `E2E_FRONTEND_URL` to that origin and expose the matching E2E API origin to the browser; the runner derives it from the notification URL. Register the integrating domain with the sandbox merchant and use its associated sandbox secret. Otherwise the local frontend may be used if the merchant accepts it. Do not reuse production hostnames.
-3. Disable edge caching for the E2E frontend/API hosts and callback path. Keep any public test hosts reachable only as needed during tests, with no production data or secrets. For callback-only routing, limit the public route to the notification path. A protected public frontend/API may require additional access integration; this runner does not implement Cloudflare Access service-token authentication.
-4. Start only one connector for the dedicated E2E tunnel at a time. CI serializes its jobs, but do not run a local connector against the same tunnel while CI is running. Supply `E2E_TUNNEL_TOKEN` to let Playwright own the connector, or leave it empty locally when your dedicated connector is already running. Install `cloudflared` on the local machine if Playwright will start it. CI installs it from Cloudflare's signed package repository.
+1. Install ngrok, obtain the assigned development domain and set `NGROK_AUTHTOKEN`. Do not run ngrok as a persistent service.
+2. Register `localhost` as a domain in PayHere Sandbox and use its associated merchant secret. The public notification URL is separate: `https://<assigned-domain>.ngrok-free.dev/v1/payments/payhere/notify`. Successful domain registration does not prove that the SDK accepts payment initiation; verify it with a real sandbox payment.
+3. The E2E callback proxy forwards only GET and POST requests on `/v1/payments/payhere/notify` to the loopback backend; other paths and methods are rejected. The public POST still undergoes the real backend signature and payment validation. Agent request inspection is disabled.
+4. Start only one agent on the assigned development domain at a time. CI serializes its jobs, but do not run the local suite while CI is using the same endpoint. CI installs ngrok; the Playwright runner starts and stops it.
 5. Use the dedicated MongoDB user restricted to the E2E database and ensure the runner can reach Atlas. The exact database name and known ordinary/test URI collisions are validated before any database fixture is created.
+
+```mermaid
+flowchart TB
+  B["Playwright browser"] --> F["Next.js localhost:3005"]
+  B --> A["Express localhost:5005"]
+  F --> A
+  P["PayHere Sandbox"] --> N["ngrok HTTPS endpoint"]
+  N --> C["Callback-only proxy :8085"]
+  C --> A
+  A --> D["MongoDB E2E"]
+  A --> R["Cloudflare R2 E2E prefix"]
+  classDef frontend fill:#17405c,stroke:#63b3ed,color:#ffffff;
+  classDef backend fill:#344538,stroke:#8dcc92,color:#ffffff;
+  classDef provider fill:#48385c,stroke:#c5a5ed,color:#ffffff;
+  classDef storage fill:#594323,stroke:#e5b66a,color:#ffffff;
+  class B,F frontend;
+  class A,C backend;
+  class P,N provider;
+  class D,R storage;
+```
 
 The `environment` setup project verifies the current run marker on the frontend and the exact public callback path before creating any test account or making a payment. It also checks payment availability and makes a read-only real R2 reconciliation request using a real temporary admin account. The MongoDB ping preflight still runs only once in the main Playwright process. The `cleanup` project runs after browser test fixtures have finished and reconciles only this run's R2 namespace. Missing variables, incorrect callback routing, invalid R2 credentials or external service outages are test failures, not silent skips.
 
@@ -169,4 +186,4 @@ Use `npm --prefix tests run test:e2e:report` to inspect the existing local HTML 
 - [PayHere JavaScript SDK](https://support.payhere.lk/api-%26-mobile-sdk/javascript-sdk)
 - [PayHere Retrieval API](https://support.payhere.lk/api-%26-mobile-sdk/retrieval-api)
 - [Cloudflare R2 API tokens](https://developers.cloudflare.com/r2/api/tokens/)
-- [Cloudflare Tunnel setup](https://developers.cloudflare.com/tunnel/get-started/)
+- [ngrok agent installation](https://ngrok.com/download)

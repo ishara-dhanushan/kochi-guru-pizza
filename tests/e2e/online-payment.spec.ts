@@ -73,15 +73,16 @@ async function assertPayment(
   });
 }
 
-async function checkStatus(page: Page, heading: string): Promise<void> {
-  const success = page.getByRole("heading", { name: heading });
-  if (!(await success.isVisible())) {
-    const check = page.getByRole("button", { name: "Check Payment Status" });
-    // Automatic status checking may already have completed while locating it.
-    await expect(success.or(check)).toBeVisible();
-    if (!(await success.isVisible())) await check.click();
-  }
-  await expect(success).toBeVisible({ timeout: 30_000 });
+async function waitForVerifiedPayment(
+  page: Page,
+  heading: string
+): Promise<void> {
+  // PayHere displays a completion countdown before closing the SDK dialog.
+  // Wait for the real completion callback and automatic backend status check.
+  await expect(page.locator("#ph-container")).toBeHidden({ timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: heading })).toBeVisible({
+    timeout: 30_000
+  });
 }
 
 test.describe("Real PayHere sandbox browser workflows", () => {
@@ -102,7 +103,7 @@ test.describe("Real PayHere sandbox browser workflows", () => {
     await expect.poll(() => getStoredQuantity(page, menuItem.id)).toBe(1);
     await completeSandboxCardPayment(page, "success");
     await assertPayment(orderId, customer, "paid");
-    await checkStatus(page, "Order Placed Successfully");
+    await waitForVerifiedPayment(page, "Order Placed Successfully");
     await expect.poll(() => getStoredQuantity(page, menuItem.id)).toBe(0);
 
     // Use an independent authenticated browser, not the customer's credentials.
@@ -117,7 +118,22 @@ test.describe("Real PayHere sandbox browser workflows", () => {
         })
       });
       await expect(card).toBeVisible();
-      await card.getByRole("button", { name: "View Payment Details" }).click();
+
+      // Expand the order details before accessing the payment controls.
+      await card
+        .locator("summary")
+        .filter({
+          hasText: "View Order Details"
+        })
+        .click({ timeout: 15_000 });
+
+      const paymentDetails = card.getByRole("button", {
+        name: "View Payment Details",
+        exact: true
+      });
+      await expect(paymentDetails).toBeVisible();
+      await paymentDetails.click({ timeout: 15_000 });
+
       const reconcile = card.getByRole("button", {
         name: "Reconcile with PayHere"
       });
@@ -140,14 +156,16 @@ test.describe("Real PayHere sandbox browser workflows", () => {
           { timeout: 35_000, intervals: [1000, 2000, 4000] }
         )
         .toBe(true);
-      const checked = staffPage.waitForResponse(
-        (response) =>
-          new URL(response.url()).pathname ===
-            `/v1/orders/${orderId}/payments/reconcile` &&
-          response.request().method() === "POST"
-      );
-      await reconcile.click();
-      const result = await checked;
+      const [result] = await Promise.all([
+        staffPage.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname ===
+              `/v1/orders/${orderId}/payments/reconcile` &&
+            response.request().method() === "POST",
+          { timeout: 30_000 }
+        ),
+        reconcile.click({ timeout: 15_000 })
+      ]);
       expect(result.ok()).toBe(true);
       expect((await result.json()).outcome).toBe("matched");
       const evidence = await withE2eDatabase(async (database) =>
@@ -182,7 +200,7 @@ test.describe("Real PayHere sandbox browser workflows", () => {
     await beginGatewayPayment(page, orderId, menuItem.largePrice);
     await completeSandboxCardPayment(page, "success");
     await assertPayment(orderId, customer, "paid");
-    await checkStatus(page, "Payment Verified");
+    await waitForVerifiedPayment(page, "Payment Verified");
     await expect.poll(() => getStoredQuantity(page, menuItem.id)).toBe(1);
   });
 
