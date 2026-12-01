@@ -16,9 +16,11 @@ on:
 jobs:
   frontend-check:
     runs-on: ubuntu-latest
+
     defaults:
       run:
         working-directory: ./frontend
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -39,6 +41,15 @@ jobs:
       - name: Run ESLint
         run: npm run lint
 
+      - name: Type-check frontend
+        run: npm run typecheck
+
+      - name: Run unit tests with coverage
+        run: npm run test:unit:coverage
+
+      - name: Run integration tests with coverage
+        run: npm run test:integration:coverage
+
       - name: Build Next.js app
         run: npm run build
         env:
@@ -50,9 +61,17 @@ jobs:
 
   backend-check:
     runs-on: ubuntu-latest
+
+    # Prevent overlapping workflow runs from using the shared test database.
+    # Within this job Jest can still use three integration workers.
+    concurrency:
+      group: kochi-backend-test-database
+      cancel-in-progress: false
+
     defaults:
       run:
         working-directory: ./backend
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -73,8 +92,105 @@ jobs:
       - name: Run ESLint
         run: npm run lint
 
+      - name: Type-check backend source
+        run: npm run typecheck
+
+      - name: Type-check backend tests
+        run: npm run test:typecheck
+
+      - name: Run unit tests with coverage
+        run: npm run test:unit:coverage
+
+      - name: Run integration tests with coverage
+        run: npm run test:integration:coverage
+        env:
+          MONGO_DB_URI_TEST: ${{ secrets.MONGO_DB_URI_TEST }}
+
       - name: Build Express app
         run: npm run build
+
+      - name: Audit dependencies
+        run: npm audit
+        continue-on-error: true
+
+  e2e-check:
+    name: Playwright E2E
+    # Never expose external-service credentials to fork or Dependabot PRs.
+    if: github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+
+    # Serialize E2E jobs that share the same Atlas database and ngrok endpoint.
+    # The three Playwright workers can still execute concurrently.
+    concurrency:
+      group: kochi-e2e-test-database
+      cancel-in-progress: false
+
+    defaults:
+      run:
+        working-directory: ./tests
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: |
+            ./frontend/package-lock.json
+            ./backend/package-lock.json
+            ./tests/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: ./frontend
+        run: npm clean-install
+
+      - name: Install backend dependencies
+        working-directory: ./backend
+        run: npm clean-install
+
+      - name: Install E2E dependencies
+        run: npm clean-install
+
+      - name: Install Chromium and system dependencies
+        run: npx playwright install --with-deps chromium
+
+      - name: Install ngrok
+        run: |
+          sudo mkdir -p --mode=0755 /usr/share/keyrings
+          curl -fsSL https://ngrok-agent.s3.amazonaws.com/ngrok.asc | sudo tee /usr/share/keyrings/ngrok.asc >/dev/null
+          echo "deb [signed-by=/usr/share/keyrings/ngrok.asc] https://ngrok-agent.s3.amazonaws.com bookworm main" | sudo tee /etc/apt/sources.list.d/ngrok.list
+          sudo apt-get update
+          sudo apt-get install -y ngrok
+          ngrok version
+
+      - name: Check E2E formatting
+        run: npm run format:check
+
+      - name: Type-check E2E tests
+        run: npm run typecheck
+
+      - name: Run Playwright E2E tests
+        run: npm run test:e2e
+        env:
+          MONGO_DB_URI_E2E: ${{ secrets.MONGO_DB_URI_E2E }}
+          CLOUDFLARE_ACCOUNT_ID_E2E: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_E2E }}
+          R2_ACCESS_KEY_ID_E2E: ${{ secrets.R2_ACCESS_KEY_ID_E2E }}
+          R2_SECRET_ACCESS_KEY_E2E: ${{ secrets.R2_SECRET_ACCESS_KEY_E2E }}
+          R2_PUBLIC_DOMAIN_E2E: ${{ vars.R2_PUBLIC_DOMAIN_E2E }}
+          R2_BUCKET_NAME_E2E: ${{ vars.R2_BUCKET_NAME_E2E }}
+          R2_UPLOAD_PREFIX_E2E: ${{ vars.R2_UPLOAD_PREFIX_E2E }}
+          PAYHERE_MERCHANT_ID_E2E: ${{ secrets.PAYHERE_MERCHANT_ID_E2E }}
+          PAYHERE_MERCHANT_SECRET_E2E: ${{ secrets.PAYHERE_MERCHANT_SECRET_E2E }}
+          PAYHERE_NOTIFY_URL_E2E: ${{ vars.PAYHERE_NOTIFY_URL_E2E }}
+          PAYHERE_APP_ID_E2E: ${{ secrets.PAYHERE_APP_ID_E2E }}
+          PAYHERE_APP_SECRET_E2E: ${{ secrets.PAYHERE_APP_SECRET_E2E }}
+          NGROK_AUTHTOKEN: ${{ secrets.NGROK_AUTHTOKEN }}
 
       - name: Audit dependencies
         run: npm audit
